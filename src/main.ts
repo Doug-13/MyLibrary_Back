@@ -11,15 +11,19 @@
 // bootstrap();
 import * as dotenv from 'dotenv';
 dotenv.config();
+
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
-
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+
   app.enableCors({
-    origin: 'http://192.168.1.2:3000', // Ou '*'
+    origin: '*', // ou especifique URLs se preferir
   });
-  await app.listen(3000, '0.0.0.0');
+
+  const port = process.env.PORT || 3000;
+  await app.listen(port, '0.0.0.0');
+  console.log(`Servidor rodando na porta ${port}`);
 }
 bootstrap();
