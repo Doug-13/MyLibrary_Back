@@ -54,10 +54,7 @@ let BooksService = class BooksService {
             const loans = await this.loansService.findAllLoans();
             const booksWithLoans = userBooks.map(book => {
                 const loanDetails = loans.filter(loan => loan.idBook === book._id.toString());
-                return {
-                    ...book.toObject(),
-                    loans: loanDetails,
-                };
+                return Object.assign(Object.assign({}, book.toObject()), { loans: loanDetails });
             });
             return booksWithLoans;
         }
@@ -119,12 +116,7 @@ let BooksService = class BooksService {
     }
     async createBook(createBooksDTO) {
         const bookId = `book-${Date.now()}`;
-        const newBook = new this.bookModel({
-            ...createBooksDTO,
-            book_id: bookId,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-        });
+        const newBook = new this.bookModel(Object.assign(Object.assign({}, createBooksDTO), { book_id: bookId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }));
         return newBook.save();
     }
     async getAllBooks() {
