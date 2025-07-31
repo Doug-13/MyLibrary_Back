@@ -1,23 +1,24 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 
-@Schema()
+export type LoanDocument = Loan & Document;
+
+@Schema({ timestamps: true })
 export class Loan {
   @Prop({ required: true })
-  idBook: string;
+  idBook!: string;
 
   @Prop({ required: true })
-  borrowerName: string;
+  borrowerName!: string;
 
   @Prop({ required: true })
-  loanDate: Date;
+  loanDate!: Date;
 
   @Prop({ required: true })
-  returnDate: Date;
+  returnDate!: Date;
 
-  @Prop({ required: true, default: 'Pendente' })
-  status: string;
+  @Prop({ required: true, enum: ['Pendente', 'Devolvido'], default: 'Pendente' })
+  status!: string;
 }
 
-export type LoanDocument = Loan & Document;
 export const LoanSchema = SchemaFactory.createForClass(Loan);

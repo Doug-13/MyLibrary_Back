@@ -1,21 +1,19 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
 
-// Define a classe como documento do Mongoose
-@Schema()
-export class Connections extends Document {
+// Define o tipo do documento
+export type ConnectionDocument = Connections & Document;
+
+@Schema({ timestamps: true }) // inclui createdAt e updatedAt automaticamente
+export class Connections {
   @Prop({ type: Types.ObjectId, ref: 'Users', required: true })
-  follower: Types.ObjectId;
+  follower!: Types.ObjectId;
 
   @Prop({ type: Types.ObjectId, ref: 'Users', required: true })
-  following: Types.ObjectId;
+  following!: Types.ObjectId;
 
   @Prop({ default: Date.now })
-  connectionDate: Date;
+  connectionDate!: Date;
 }
 
-// Cria o schema
 export const ConnectionsSchema = SchemaFactory.createForClass(Connections);
-
-// Exporta o tipo de documento
-export type ConnectionDocument = Connections & Document;

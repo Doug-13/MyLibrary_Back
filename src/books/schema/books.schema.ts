@@ -1,82 +1,63 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 
-export interface BookDocument extends Document {
-  book_id: string;
-  title: string;
-  author: string;
-  isbn: string;
-  publisher: string;
-  publishedDate: string;
-  genre: string;
-  description: string;
-  status: string;
-  rating: string;
-  owner_id: string;
-  visibility: string;
-  image_url: string;
-  page_count: string;
-  language: string;
-  edition: string;
-  currentPage?: number;  // Adicionado campo currentPage
-  categories: string[];
-}
+export type BookDocument = Book & Document;
 
 @Schema({ timestamps: true })
 export class Book {
   @Prop({ required: true, unique: true })
-  book_id: string;
+  book_id!: string;
 
   @Prop({ required: true })
-  title: string;
+  title!: string;
 
   @Prop({ required: true })
-  author: string;
+  author!: string;
 
   @Prop()
-  isbn: string;
+  isbn!: string;
 
   @Prop()
-  publisher: string;
+  publisher!: string;
 
   @Prop()
-  publishedDate: string;
-
-  @Prop()  // Alterado para um array de strings para o gênero
-  genre: string;
+  publishedDate!: string;
 
   @Prop()
-  description: string;
+  genre!: string;
+
+  @Prop()
+  description!: string;
 
   @Prop({ enum: ['lido', 'não lido', 'lendo'], default: 'não lido' })
-  status: string;
+  status!: string;
 
   @Prop({ type: Number, min: 1, max: 5 })
-  rating: string;
+  rating!: number;
 
   @Prop()
-  owner_id: string;
+  owner_id!: string;
 
   @Prop({ enum: ['public', 'private'], default: 'private' })
-  visibility: string;
+  visibility!: string;
 
   @Prop()
-  image_url: string;
+  image_url!: string;
 
   @Prop()
-  page_count: number;
+  page_count!: number;
 
   @Prop()
-  language: string;
+  language!: string;
 
   @Prop()
-  edition: string;
+  edition!: string;
 
   @Prop()
-  currentPage: number;  // Adicionado campo currentPage
+  currentPage?: number;
 
   @Prop()
-  categories: string[];  // Adicionado campo currentPage
+  categories!: string[];
 }
 
 export const BookSchema = SchemaFactory.createForClass(Book);
