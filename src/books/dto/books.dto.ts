@@ -1,58 +1,87 @@
-import { IsNotEmpty, IsIn, IsOptional, IsArray, IsString } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsIn,
+  IsOptional,
+  IsArray,
+  IsString,
+  IsNumber,
+  Min,
+  Max,
+} from 'class-validator';
+
 export class CreateBooksDTO {
   @IsNotEmpty()
-  readonly book_id: string;
+  @IsString()
+  readonly book_id!: string;
 
   @IsNotEmpty()
-  readonly title: string;
+  @IsString()
+  readonly title!: string;
 
   @IsNotEmpty()
-  readonly author: string;
-
-  @IsOptional()
-  readonly isbn?: string;
-
-  @IsOptional()
-  readonly publisher?: string;
-
-  @IsNotEmpty()
-  readonly publishedDate: string;
-
-  @IsOptional()
-  readonly genre?: string;
-
-  @IsOptional()
-  readonly description?: string;
-
-  @IsIn(['lido', 'não lido', 'lendo'])
-  readonly status: string;
+  @IsString()
+  readonly author!: string;
 
   @IsOptional()
   @IsString()
-  readonly rating?: string;
-
-  @IsNotEmpty()
-  readonly owner_id: string;
-
-  @IsIn(['public', 'private'])
-  readonly visibility: string;
+  readonly isbn?: string;
 
   @IsOptional()
+  @IsString()
+  readonly publisher?: string;
+
+  @IsNotEmpty()
+  @IsString()
+  readonly publishedDate!: string;
+
+  @IsOptional()
+  @IsString()
+  readonly genre?: string;
+
+  @IsOptional()
+  @IsString()
+  readonly description?: string;
+
+  @IsIn(['lido', 'não lido', 'lendo'])
+  @IsString()
+  readonly status!: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(5)
+  readonly rating?: number;
+
+  @IsNotEmpty()
+  @IsString()
+  readonly owner_id!: string;
+
+  @IsIn(['public', 'private'])
+  @IsString()
+  readonly visibility!: string;
+
+  @IsOptional()
+  @IsString()
   readonly image_url?: string;
 
   @IsOptional()
+  @IsNumber()
   readonly page_count?: number;
 
   @IsOptional()
-  readonly categories?: string;
+  @IsArray()
+  @IsString({ each: true })
+  readonly categories?: string[];
 
   @IsOptional()
+  @IsString()
   readonly language?: string;
 
   @IsOptional()
+  @IsString()
   readonly edition?: string;
 
-  // Remover readonly para permitir alteração
   @IsOptional()
+  @IsNumber()
   currentPage?: number;
 }

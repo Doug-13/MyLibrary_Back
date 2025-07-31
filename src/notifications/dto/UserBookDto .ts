@@ -1,4 +1,4 @@
 export class UserBookDto {
-    userName: string;
-    bookTitle: string;
-  }
+  userName!: string;
+  bookTitle!: string;
+}

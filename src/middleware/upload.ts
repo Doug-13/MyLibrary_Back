@@ -1,12 +1,16 @@
-    import multer from 'multer';
+import multer, { FileFilterCallback } from 'multer';
+import { Request } from 'express';
 
-    const storage = multer.diskStorage({
-        destination: (req, file, cb) => {
-            cb(null, 'uploads/');
-        },
-        filename: (req, file, cb) => {
-            cb(null, file.fieldname + '-' + Date.now() + '.' + file.originalname.split('.').pop());
-        }
-    });
+const storage = multer.diskStorage({
+  destination: (req: Request, file: Express.Multer.File, cb: (error: Error | null, destination: string) => void) => {
+    cb(null, 'uploads/');
+  },
+  filename: (req: Request, file: Express.Multer.File, cb: (error: Error | null, filename: string) => void) => {
+    const ext = file.originalname.split('.').pop();
+    cb(null, `${file.fieldname}-${Date.now()}.${ext}`);
+  }
+});
 
-    const upload = multer({ storage: storage });
+const upload = multer({ storage });
+
+export default upload;

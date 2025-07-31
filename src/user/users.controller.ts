@@ -55,7 +55,7 @@ export class UserController {
     // Adicionar o status de "seguindo" aos usuários
     const usersWithStatus = users.map((user) => ({
       ...user.toObject(),
-      isFollowing: followingIds.includes(user._id.toString()),
+      isFollowing: followingIds.includes((user._id as any).toString()),
     }));
 
     return usersWithStatus;
