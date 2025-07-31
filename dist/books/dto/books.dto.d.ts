@@ -8,12 +8,12 @@ export declare class CreateBooksDTO {
     readonly genre?: string;
     readonly description?: string;
     readonly status: string;
-    readonly rating?: string;
+    readonly rating?: number;
     readonly owner_id: string;
     readonly visibility: string;
     readonly image_url?: string;
     readonly page_count?: number;
-    readonly categories?: string;
+    readonly categories?: string[];
     readonly language?: string;
     readonly edition?: string;
     currentPage?: number;

@@ -1,4 +1,5 @@
 import { Document } from 'mongoose';
+export type LoanDocument = Loan & Document;
 export declare class Loan {
     idBook: string;
     borrowerName: string;
@@ -6,7 +7,6 @@ export declare class Loan {
     returnDate: Date;
     status: string;
 }
-export type LoanDocument = Loan & Document;
 export declare const LoanSchema: import("mongoose").Schema<Loan, import("mongoose").Model<Loan, any, any, any, Document<unknown, any, Loan, any> & Loan & {
     _id: import("mongoose").Types.ObjectId;
 } & {

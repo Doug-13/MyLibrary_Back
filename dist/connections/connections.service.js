@@ -51,7 +51,10 @@ let ConnectionsService = class ConnectionsService {
         const followerConnections = await this.connectionsModel.find({ following: userId }).exec();
         const followingMap = new Map(followingConnections.map(conn => [conn.following.toString(), conn.connectionDate]));
         const mutualFriends = followerConnections
-            .filter(conn => followingMap.has(conn.follower.toString()))
+            .filter(conn => {
+            const date = followingMap.get(conn.follower.toString());
+            return !!date;
+        })
             .map(conn => ({
             friendId: conn.follower.toString(),
             connectionDate: followingMap.get(conn.follower.toString()),

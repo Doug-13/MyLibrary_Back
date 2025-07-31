@@ -52,7 +52,7 @@ __decorate([
 ], Book.prototype, "status", void 0);
 __decorate([
     (0, mongoose_1.Prop)({ type: Number, min: 1, max: 5 }),
-    __metadata("design:type", String)
+    __metadata("design:type", Number)
 ], Book.prototype, "rating", void 0);
 __decorate([
     (0, mongoose_1.Prop)(),

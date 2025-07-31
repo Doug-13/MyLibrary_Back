@@ -12,7 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ConnectionsSchema = exports.Connections = void 0;
 const mongoose_1 = require("@nestjs/mongoose");
 const mongoose_2 = require("mongoose");
-let Connections = class Connections extends mongoose_2.Document {
+let Connections = class Connections {
 };
 exports.Connections = Connections;
 __decorate([
@@ -28,7 +28,7 @@ __decorate([
     __metadata("design:type", Date)
 ], Connections.prototype, "connectionDate", void 0);
 exports.Connections = Connections = __decorate([
-    (0, mongoose_1.Schema)()
+    (0, mongoose_1.Schema)({ timestamps: true })
 ], Connections);
 exports.ConnectionsSchema = mongoose_1.SchemaFactory.createForClass(Connections);
 //# sourceMappingURL=connections.schema.js.map
