@@ -14,7 +14,7 @@ export class ConnectionsController {
   async getFollowers(@Param('userId') userId: string) {
     return this.connectionsService.getFollowers(userId);
   }
-  
+
   @Get(':userId/follow-status/:friendId')
   async getFollowStatus(
     @Param('userId') userId: string,
@@ -29,12 +29,16 @@ export class ConnectionsController {
     return mutualFriendIds;
   }
 
+
   @Get(':userId/following')
   async getFollowing(@Param('userId') userId: string) {
     return this.connectionsService.getFollowing(userId);
   }
 
-  
+  @Get(':userId/followers-with-status')
+  async getFollowersWithStatus(@Param('userId') userId: string) {
+    return this.connectionsService.getFollowersWithStatus(userId);
+  } 
 
   @Delete(':followerId/:followingId')
   async deleteConnection(
