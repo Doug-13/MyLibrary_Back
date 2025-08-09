@@ -98,7 +98,8 @@ export class ConnectionsService {
             nome_completo: followerUser.nome_completo,
             foto_perfil: followerUser.foto_perfil,
             isFollowing,
-            isFollowedByMe
+            isFollowedByMe,
+            visibilidade_biblioteca:followerUser.visibilidade_biblioteca
           }
         };
       })
@@ -112,3 +113,4 @@ export class ConnectionsService {
   }
 
 }
+
