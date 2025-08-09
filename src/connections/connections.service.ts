@@ -36,6 +36,22 @@ export class ConnectionsService {
     return { isFollowing, isFollowedBack };
   }
 
+  async getFriendsNotifications(userId: string): Promise<any[]> {
+    // Obtenha os IDs de amigos mútuos
+    const mutualFriendIds = await this.getMutualFriendIds(userId);
+
+    if (mutualFriendIds.length === 0) {
+      return []; // Retorna vazio caso não tenha amigos mútuos
+    }
+
+    // Obtenha notificações relacionadas aos amigos mútuos
+    const notifications = await this.notificationModel
+      .find({ recipient_id: { $in: mutualFriendIds } }) // Busca notificações com recipient_id dos amigos mútuos
+      .exec();
+
+    return notifications;
+  }
+
   async getFollowing(userId: string): Promise<Connections[]> {
     return this.connectionsModel.find({ follower: userId }).populate('following').exec();
   }
@@ -63,29 +79,36 @@ export class ConnectionsService {
     return mutualFriends;
   }
 
-
-
-
-  async getFriendsNotifications(userId: string): Promise<any[]> {
-    // Obtenha os IDs de amigos mútuos
-    const mutualFriendIds = await this.getMutualFriendIds(userId);
-
-    if (mutualFriendIds.length === 0) {
-      return []; // Retorna vazio caso não tenha amigos mútuos
-    }
-
-    // Obtenha notificações relacionadas aos amigos mútuos
-    const notifications = await this.notificationModel
-      .find({ recipient_id: { $in: mutualFriendIds } }) // Busca notificações com recipient_id dos amigos mútuos
+  async getFollowersWithStatus(userId: string): Promise<any[]> {
+    const followers = await this.connectionsModel
+      .find({ following: userId })
+      .populate('follower')
       .exec();
 
-    return notifications;
+    const result = await Promise.all(
+      followers.map(async (conn) => {
+        const followerUser = conn.follower as any;
+
+        const isFollowing = await this.isFollowing(userId, followerUser._id.toString());
+        const isFollowedByMe = await this.isFollowing(followerUser._id.toString(), userId);
+
+        return {
+          user: {
+            _id: followerUser._id,
+            nome_completo: followerUser.nome_completo,
+            foto_perfil: followerUser.foto_perfil,
+            isFollowing,
+            isFollowedByMe
+          }
+        };
+      })
+    );
+
+    return result;
   }
 
   async deleteConnection(follower: string, following: string): Promise<void> {
     await this.connectionsModel.deleteOne({ follower, following }).exec();
   }
-
-
 
 }
