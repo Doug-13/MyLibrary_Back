@@ -1,4 +1,5 @@
-// import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post,NotFoundException,InternalServerErrorException } from '@nestjs/common';
+
+// import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, NotFoundException, InternalServerErrorException } from '@nestjs/common';
 // import { UserService } from './users.service';
 // import { CreateUserDTO } from './dto/users.dto';
 // import { ConnectionsService } from '../connections/connections.service'; // Importa o serviço de conexões
@@ -18,6 +19,19 @@
 //     return this.userService.findAll();
 //   }
 
+//   @Get('firebase/:idFirebase') // ⬅️ nova rota alinhada ao app
+//   async findByFirebase(@Param('idFirebase') idFirebase: string) {
+//     return this.userService.findByFirebaseIdOrThrow(idFirebase);
+//   }
+
+//   @Post('google-login')        // ⬅️ rota idempotente (upsert)
+//   async googleLogin(@Body() body: CreateUserDTO) {
+//     if (!body?.idFirebase || !body?.nome_completo || !body?.email) {
+//       throw new NotFoundException('Campos obrigatórios: idFirebase, nome_completo, email');
+//     }
+//     return this.userService.upsertByFirebase(body);
+//   }
+
 //   @Get(':userId/friends')
 //   async findUserAndFriends(@Param('userId') userId: string) {
 //     const user = await this.userService.findById(userId);
@@ -33,13 +47,13 @@
 //       friends: [...followers.map((f) => f.follower), ...following.map((f) => f.following)], // Amigos
 //     };
 //   }
-  
+
 
 //   @Get(':idFirebase')
-//  async findOne(@Param('idFirebase') idFirebase: string) {
-//   console.log('[GET /users/:idFirebase] idFirebase:', idFirebase);
-//   return this.userService.findByFirebaseId(idFirebase);
-// }
+//   async findOne(@Param('idFirebase') idFirebase: string) {
+//     console.log('[GET /users/:idFirebase] idFirebase:', idFirebase);
+//     return this.userService.findByFirebaseId(idFirebase);
+//   }
 
 //   @Get(':userId/first30-with-follow-status')
 //   async findFirst30UsersWithFollowStatus(@Param('userId') userId: string) {
@@ -94,11 +108,12 @@
 
 
 
+
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, NotFoundException, InternalServerErrorException } from '@nestjs/common';
 import { UserService } from './users.service';
-import { CreateUserDTO } from './dto/users.dto';
 import { ConnectionsService } from '../connections/connections.service'; // Importa o serviço de conexões
 import { BooksService } from '../books/books.service';
+import { UpdateUserPrefsDTO, CreateUserDTO } from './dto/users.dto';
 
 
 @Controller('users')
@@ -195,8 +210,17 @@ export class UserController {
     return this.userService.update(idFirebase, updateUserDTO);
   }
 
+  @Patch(':idFirebase/prefs')
+  async updatePrefs(
+    @Param('idFirebase') idFirebase: string,
+    @Body() dto: UpdateUserPrefsDTO,
+  ) {
+    return this.userService.updatePrefs(idFirebase, dto);
+  }
+
   @Delete(':id')
   async remove(@Param('id') id: string) {
     return this.userService.remove(id);
   }
 }
+
