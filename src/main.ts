@@ -13,6 +13,8 @@ async function bootstrap() {
 
   const port = process.env.PORT || 3000;
   await app.listen(port, '0.0.0.0');
+
+  console.log(`Servidor passando por aqui para mostrar que está`);
   console.log(`Servidor rodando na porta ${port}`);
 }
 bootstrap();

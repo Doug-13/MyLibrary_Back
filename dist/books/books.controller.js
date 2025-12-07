@@ -20,6 +20,14 @@ let BooksController = class BooksController {
     constructor(booksService) {
         this.booksService = booksService;
     }
+    async getAllBooks() {
+        try {
+            return await this.booksService.findAll();
+        }
+        catch (error) {
+            throw new common_1.InternalServerErrorException('Failed to retrieve all books');
+        }
+    }
     async createBook(createBooksDTO) {
         try {
             const book = await this.booksService.createBook(createBooksDTO);
@@ -92,6 +100,12 @@ let BooksController = class BooksController {
     }
 };
 exports.BooksController = BooksController;
+__decorate([
+    (0, common_1.Get)(),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", Promise)
+], BooksController.prototype, "getAllBooks", null);
 __decorate([
     (0, common_1.Post)(),
     __param(0, (0, common_1.Body)()),

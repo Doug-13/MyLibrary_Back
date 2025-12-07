@@ -14,11 +14,22 @@ export declare class ConnectionsService {
         isFollowing: boolean;
         isFollowedBack: boolean;
     }>;
+    getFriendsNotifications(userId: string): Promise<any[]>;
     getFollowing(userId: string): Promise<Connections[]>;
     getMutualFriendIds(userId: string): Promise<{
         friendId: string;
         connectionDate: Date;
     }[]>;
-    getFriendsNotifications(userId: string): Promise<any[]>;
+    getFollowersWithStatus(userId: string): Promise<Array<{
+        user: {
+            _id: string;
+            nome_completo: string;
+            foto_perfil?: string;
+            visibilidade_biblioteca?: string;
+            isFollowing: boolean;
+            isFollowedByMe: boolean;
+            isMutual: boolean;
+        };
+    }>>;
     deleteConnection(follower: string, following: string): Promise<void>;
 }

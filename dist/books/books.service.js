@@ -47,16 +47,13 @@ let BooksService = class BooksService {
     async findUserBooksWithLoans(userId) {
         try {
             const userBooks = await this.bookModel.find({ owner_id: userId }).exec();
-            if (!userBooks.length) {
+            if (!userBooks.length)
                 return [];
-            }
-            const bookIds = userBooks.map(book => book._id.toString());
             const loans = await this.loansService.findAllLoans();
-            const booksWithLoans = userBooks.map(book => {
+            return userBooks.map(book => {
                 const loanDetails = loans.filter(loan => loan.idBook === book._id.toString());
                 return Object.assign(Object.assign({}, book.toObject()), { loans: loanDetails });
             });
-            return booksWithLoans;
         }
         catch (error) {
             console.error('Erro ao buscar livros com empréstimos:', error);
@@ -69,12 +66,7 @@ let BooksService = class BooksService {
             const loanedBooks = await this.bookModel.find({
                 $and: [
                     { status: 'active' },
-                    {
-                        $or: [
-                            { owner_id: userId },
-                            { requester_id: userId },
-                        ],
-                    },
+                    { $or: [{ owner_id: userId }, { requester_id: userId }] },
                 ],
             }).exec();
             console.log(`Livros encontrados: ${JSON.stringify(loanedBooks)}`);
@@ -95,10 +87,7 @@ let BooksService = class BooksService {
         }
         const loans = await this.loansService.findAllLoans();
         const bookLoans = loans.filter(loan => loan.idBook === bookId);
-        return {
-            book,
-            loans: bookLoans,
-        };
+        return { book, loans: bookLoans };
     }
     async findPublicBooks(ownerId) {
         return this.bookModel.find({ visibility: 'public', owner_id: ownerId }).exec();
@@ -131,9 +120,7 @@ let BooksService = class BooksService {
         return validBooks;
     }
     async updateBook(id, updateBookDTO) {
-        const updatedBook = await this.bookModel.findByIdAndUpdate(id, updateBookDTO, {
-            new: true,
-        });
+        const updatedBook = await this.bookModel.findByIdAndUpdate(id, updateBookDTO, { new: true });
         if (!updatedBook) {
             throw new common_1.NotFoundException(`Livro com ID ${id} não encontrado`);
         }
@@ -150,20 +137,17 @@ let BooksService = class BooksService {
         return [...new Set(genres)];
     }
     async findBooksByIds(bookIds) {
-        if (!bookIds.length) {
+        if (!bookIds.length)
             return [];
-        }
         return this.bookModel.find({ _id: { $in: bookIds } }).exec();
     }
     async findLoanedBooks() {
         try {
             const loans = await this.loansService.findAllLoans();
             const loanedBookIds = loans.map(loan => loan.idBook);
-            if (loanedBookIds.length === 0) {
+            if (loanedBookIds.length === 0)
                 return [];
-            }
-            const loanedBooks = await this.bookModel.find({ _id: { $in: loanedBookIds } }).exec();
-            return loanedBooks;
+            return this.bookModel.find({ _id: { $in: loanedBookIds } }).exec();
         }
         catch (error) {
             console.error('Erro ao buscar livros emprestados:', error);

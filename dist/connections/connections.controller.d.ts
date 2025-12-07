@@ -13,5 +13,16 @@ export declare class ConnectionsController {
         connectionDate: Date;
     }[]>;
     getFollowing(userId: string): Promise<import("./schema/connections.schema").Connections[]>;
+    getFollowersWithStatus(userId: string): Promise<{
+        user: {
+            _id: string;
+            nome_completo: string;
+            foto_perfil?: string;
+            visibilidade_biblioteca?: string;
+            isFollowing: boolean;
+            isFollowedByMe: boolean;
+            isMutual: boolean;
+        };
+    }[]>;
     deleteConnection(followerId: string, followingId: string): Promise<void>;
 }

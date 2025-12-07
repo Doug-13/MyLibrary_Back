@@ -34,7 +34,7 @@ exports.AppModule = AppModule;
 exports.AppModule = AppModule = __decorate([
     (0, common_1.Module)({
         imports: [
-            mongoose_1.MongooseModule.forRoot(process.env.MONGO_URI || 'mongodb://localhost:27017/mydb'),
+            mongoose_1.MongooseModule.forRoot(process.env.MONGO_URI, {}),
             mongoose_1.MongooseModule.forFeature([{ name: users_schema_1.Users.name, schema: users_schema_1.UserSchema }]),
             mongoose_1.MongooseModule.forFeature([{ name: books_schema_1.Book.name, schema: books_schema_1.BookSchema }]),
             mongoose_1.MongooseModule.forFeature([{ name: loan_schema_1.Loan.name, schema: loan_schema_1.LoanSchema }]),

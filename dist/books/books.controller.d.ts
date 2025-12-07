@@ -4,6 +4,7 @@ import { Book } from './schema/books.schema';
 export declare class BooksController {
     private readonly booksService;
     constructor(booksService: BooksService);
+    getAllBooks(): Promise<Book[]>;
     createBook(createBooksDTO: CreateBooksDTO): Promise<Book>;
     getLoanedBooksByUser(userId: string): Promise<any[]>;
     getBooksByUserId(userId: string): Promise<Book[]>;

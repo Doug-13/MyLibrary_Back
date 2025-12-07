@@ -1,10 +1,10 @@
 import { Model } from 'mongoose';
-import { CreateUserDTO } from './dto/users.dto';
-import { Users } from './schema/users.schema';
+import { CreateUserDTO, UpdateUserPrefsDTO } from './dto/users.dto';
+import { Users, UserDocument } from './schema/users.schema';
 export declare class UserService {
     private userModel;
-    constructor(userModel: Model<Users>);
-    findAll(): Promise<(import("mongoose").Document<unknown, {}, Users, {}> & Users & Required<{
+    constructor(userModel: Model<UserDocument>);
+    findAll(): Promise<(import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
         _id: unknown;
     }> & {
         __v: number;
@@ -15,23 +15,67 @@ export declare class UserService {
         bio: string;
         preferences: string[];
         photos: string;
-        visibility: string;
+        visibility: "public" | "friends" | "private";
     }>;
-    findByFirebaseId(idFirebase: string): Promise<import("mongoose").Document<unknown, {}, Users, {}> & Users & Required<{
+    findByIdRaw(id: string): Promise<import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
+        _id: unknown;
+    }> & {
+        __v: number;
+    }>;
+    findByFirebaseId(idFirebase: string): Promise<(import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
+        _id: unknown;
+    }> & {
+        __v: number;
+    }) | null>;
+    findByFirebaseIdOrThrow(idFirebase: string): Promise<import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
         _id: unknown;
     }> & {
         __v: number;
     }>;
     findFirst30Users(): Promise<Users[]>;
-    create(createUserDTO: CreateUserDTO): Promise<import("mongoose").Document<unknown, {}, Users, {}> & Users & Required<{
+    registerUser(dto: CreateUserDTO): Promise<import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
         _id: unknown;
     }> & {
         __v: number;
     }>;
-    update(idFirebase: string, updateUserDTO: Partial<CreateUserDTO>): Promise<(import("mongoose").Document<unknown, {}, Users, {}> & Users & Required<{
+    create(dto: CreateUserDTO): Promise<import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
+        _id: unknown;
+    }> & {
+        __v: number;
+    }>;
+    createStrict(dto: CreateUserDTO): Promise<import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
+        _id: unknown;
+    }> & {
+        __v: number;
+    }>;
+    upsertByFirebase(dto: Partial<CreateUserDTO>): Promise<import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
+        _id: unknown;
+    }> & {
+        __v: number;
+    }>;
+    updatePrefs(idFirebase: string, dto: Partial<UpdateUserPrefsDTO>): Promise<(import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
         _id: unknown;
     }> & {
         __v: number;
     }) | null>;
-    remove(id: string): Promise<void>;
+    update(idFirebase: string, dto: Partial<CreateUserDTO>): Promise<(import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
+        _id: unknown;
+    }> & {
+        __v: number;
+    }) | null>;
+    updateById(userId: string, dto: Partial<CreateUserDTO>): Promise<(import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
+        _id: unknown;
+    }> & {
+        __v: number;
+    }) | null>;
+    updatePrefsById(userId: string, dto: Partial<UpdateUserPrefsDTO>): Promise<(import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
+        _id: unknown;
+    }> & {
+        __v: number;
+    }) | null>;
+    remove(id: string): Promise<import("mongoose").Document<unknown, {}, UserDocument, {}> & Users & import("mongoose").Document<unknown, any, any, Record<string, any>> & Required<{
+        _id: unknown;
+    }> & {
+        __v: number;
+    }>;
 }

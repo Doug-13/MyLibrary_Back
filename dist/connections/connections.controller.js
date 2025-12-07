@@ -35,6 +35,9 @@ let ConnectionsController = class ConnectionsController {
     async getFollowing(userId) {
         return this.connectionsService.getFollowing(userId);
     }
+    async getFollowersWithStatus(userId) {
+        return this.connectionsService.getFollowersWithStatus(userId);
+    }
     async deleteConnection(followerId, followingId) {
         return this.connectionsService.deleteConnection(followerId, followingId);
     }
@@ -77,6 +80,13 @@ __decorate([
     __metadata("design:paramtypes", [String]),
     __metadata("design:returntype", Promise)
 ], ConnectionsController.prototype, "getFollowing", null);
+__decorate([
+    (0, common_1.Get)(':userId/followers-with-status'),
+    __param(0, (0, common_1.Param)('userId')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], ConnectionsController.prototype, "getFollowersWithStatus", null);
 __decorate([
     (0, common_1.Delete)(':followerId/:followingId'),
     __param(0, (0, common_1.Param)('followerId')),

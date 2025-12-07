@@ -43,6 +43,16 @@ let ConnectionsService = class ConnectionsService {
         const isFollowedBack = await this.isFollowing(friendId, userId);
         return { isFollowing, isFollowedBack };
     }
+    async getFriendsNotifications(userId) {
+        const mutualFriendIds = await this.getMutualFriendIds(userId);
+        if (mutualFriendIds.length === 0) {
+            return [];
+        }
+        const notifications = await this.notificationModel
+            .find({ recipient_id: { $in: mutualFriendIds } })
+            .exec();
+        return notifications;
+    }
     async getFollowing(userId) {
         return this.connectionsModel.find({ follower: userId }).populate('following').exec();
     }
@@ -61,15 +71,52 @@ let ConnectionsService = class ConnectionsService {
         }));
         return mutualFriends;
     }
-    async getFriendsNotifications(userId) {
-        const mutualFriendIds = await this.getMutualFriendIds(userId);
-        if (mutualFriendIds.length === 0) {
-            return [];
+    async getFollowersWithStatus(userId) {
+        const followers = await this.connectionsModel
+            .find({ following: userId })
+            .populate('follower', '_id nome_completo foto_perfil visibilidade_biblioteca')
+            .lean();
+        const following = await this.connectionsModel
+            .find({ follower: userId })
+            .populate('following', '_id nome_completo foto_perfil visibilidade_biblioteca')
+            .lean();
+        const followersSet = new Set(followers.map(c => c.follower._id.toString()));
+        const followingSet = new Set(following.map(c => c.following._id.toString()));
+        const map = new Map();
+        const upsert = (u, partial) => {
+            const id = u._id.toString();
+            const prev = map.get(id) || {
+                user: {
+                    _id: id,
+                    nome_completo: u.nome_completo,
+                    foto_perfil: u.foto_perfil,
+                    visibilidade_biblioteca: u.visibilidade_biblioteca,
+                    isFollowing: false,
+                    isFollowedByMe: false,
+                    isMutual: false,
+                }
+            };
+            const next = {
+                user: Object.assign(Object.assign({}, prev.user), partial)
+            };
+            next.user.isMutual = !!(next.user.isFollowing && next.user.isFollowedByMe);
+            map.set(id, next);
+        };
+        for (const conn of followers) {
+            const u = conn.follower;
+            upsert(u, {
+                isFollowedByMe: true,
+                isFollowing: followingSet.has(u._id.toString()),
+            });
         }
-        const notifications = await this.notificationModel
-            .find({ recipient_id: { $in: mutualFriendIds } })
-            .exec();
-        return notifications;
+        for (const conn of following) {
+            const u = conn.following;
+            upsert(u, {
+                isFollowing: true,
+                isFollowedByMe: followersSet.has(u._id.toString()),
+            });
+        }
+        return Array.from(map.values()).sort((a, b) => (a.user.nome_completo || '').localeCompare(b.user.nome_completo || '', 'pt-BR'));
     }
     async deleteConnection(follower, following) {
         await this.connectionsModel.deleteOne({ follower, following }).exec();
