@@ -32,4 +32,7 @@ export declare class ConnectionsService {
         };
     }>>;
     deleteConnection(follower: string, following: string): Promise<void>;
+    cleanupOrphanConnections(): Promise<{
+        deletedCount: number;
+    }>;
 }

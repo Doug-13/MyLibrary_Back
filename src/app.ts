@@ -9,7 +9,7 @@ app.use(express.json());
 
 app.use(cors({
     // origin:'http://10.10.20.138:3000',
-       origin:'http://192.168.1.2:3000',
+       origin:'http://192.168.150.62:3000/',
 }))
 
 

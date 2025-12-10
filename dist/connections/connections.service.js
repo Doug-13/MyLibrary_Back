@@ -48,8 +48,9 @@ let ConnectionsService = class ConnectionsService {
         if (mutualFriendIds.length === 0) {
             return [];
         }
+        const ids = mutualFriendIds.map(m => m.friendId);
         const notifications = await this.notificationModel
-            .find({ recipient_id: { $in: mutualFriendIds } })
+            .find({ recipient_id: { $in: ids } })
             .exec();
         return notifications;
     }
@@ -59,16 +60,26 @@ let ConnectionsService = class ConnectionsService {
     async getMutualFriendIds(userId) {
         const followingConnections = await this.connectionsModel.find({ follower: userId }).exec();
         const followerConnections = await this.connectionsModel.find({ following: userId }).exec();
-        const followingMap = new Map(followingConnections.map(conn => [conn.following.toString(), conn.connectionDate]));
-        const mutualFriends = followerConnections
-            .filter(conn => {
-            const date = followingMap.get(conn.follower.toString());
-            return !!date;
+        const followingMap = new Map(followingConnections
+            .map(conn => {
+            const key = conn.following ? conn.following.toString() : null;
+            return key ? [key, conn.connectionDate] : null;
         })
-            .map(conn => ({
-            friendId: conn.follower.toString(),
-            connectionDate: followingMap.get(conn.follower.toString()),
-        }));
+            .filter(Boolean));
+        const mutualFriends = followerConnections
+            .map(conn => {
+            const followerId = conn.follower ? conn.follower.toString() : null;
+            if (!followerId)
+                return null;
+            const date = followingMap.get(followerId);
+            if (!date)
+                return null;
+            return {
+                friendId: followerId,
+                connectionDate: date,
+            };
+        })
+            .filter(Boolean);
         return mutualFriends;
     }
     async getFollowersWithStatus(userId) {
@@ -80,15 +91,43 @@ let ConnectionsService = class ConnectionsService {
             .find({ follower: userId })
             .populate('following', '_id nome_completo foto_perfil visibilidade_biblioteca')
             .lean();
-        const followersSet = new Set(followers.map(c => c.follower._id.toString()));
-        const followingSet = new Set(following.map(c => c.following._id.toString()));
+        const validFollowers = followers.filter(c => {
+            if (!c.follower) {
+                console.warn(`ConnectionsService: connection ${c._id} has null follower (following=${userId})`);
+                return false;
+            }
+            const id = c.follower._id ? c.follower._id : c.follower;
+            return !!id;
+        });
+        const validFollowing = following.filter(c => {
+            if (!c.following) {
+                console.warn(`ConnectionsService: connection ${c._id} has null following (follower=${userId})`);
+                return false;
+            }
+            const id = c.following._id ? c.following._id : c.following;
+            return !!id;
+        });
+        const followersSet = new Set(validFollowers.map(c => {
+            const u = c.follower;
+            const id = u._id ? u._id.toString() : u.toString();
+            return id;
+        }));
+        const followingSet = new Set(validFollowing.map(c => {
+            const u = c.following;
+            const id = u._id ? u._id.toString() : u.toString();
+            return id;
+        }));
         const map = new Map();
         const upsert = (u, partial) => {
-            const id = u._id.toString();
+            if (!u)
+                return;
+            const id = u._id ? u._id.toString() : (typeof u === 'string' ? u : null);
+            if (!id)
+                return;
             const prev = map.get(id) || {
                 user: {
                     _id: id,
-                    nome_completo: u.nome_completo,
+                    nome_completo: u.nome_completo || '',
                     foto_perfil: u.foto_perfil,
                     visibilidade_biblioteca: u.visibilidade_biblioteca,
                     isFollowing: false,
@@ -102,24 +141,32 @@ let ConnectionsService = class ConnectionsService {
             next.user.isMutual = !!(next.user.isFollowing && next.user.isFollowedByMe);
             map.set(id, next);
         };
-        for (const conn of followers) {
+        for (const conn of validFollowers) {
             const u = conn.follower;
+            const id = u._id ? u._id.toString() : u.toString();
             upsert(u, {
                 isFollowedByMe: true,
-                isFollowing: followingSet.has(u._id.toString()),
+                isFollowing: followingSet.has(id),
             });
         }
-        for (const conn of following) {
+        for (const conn of validFollowing) {
             const u = conn.following;
+            const id = u._id ? u._id.toString() : u.toString();
             upsert(u, {
                 isFollowing: true,
-                isFollowedByMe: followersSet.has(u._id.toString()),
+                isFollowedByMe: followersSet.has(id),
             });
         }
         return Array.from(map.values()).sort((a, b) => (a.user.nome_completo || '').localeCompare(b.user.nome_completo || '', 'pt-BR'));
     }
     async deleteConnection(follower, following) {
         await this.connectionsModel.deleteOne({ follower, following }).exec();
+    }
+    async cleanupOrphanConnections() {
+        var _a;
+        const res = await this.connectionsModel.deleteMany({ $or: [{ follower: null }, { following: null }] }).exec();
+        console.warn(`ConnectionsService: cleaned orphan connections, deletedCount=${res.deletedCount}`);
+        return { deletedCount: (_a = res.deletedCount) !== null && _a !== void 0 ? _a : 0 };
     }
 };
 exports.ConnectionsService = ConnectionsService;

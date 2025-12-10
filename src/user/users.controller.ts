@@ -122,7 +122,7 @@ export class UserController {
   /** ============================================================
    *  RELACIONAMENTOS
    *  ============================================================ */
-  @Get(':userId/friends')
+   @Get(':userId/friends')
   async findUserAndFriends(@Param('userId') userId: string) {
     const user = await this.userService.findById(userId);
     const followers = await this.connectionsService.getFollowers(userId);
@@ -142,18 +142,15 @@ export class UserController {
   @Get(':userId/first30-with-follow-status')
   async findFirst30UsersWithFollowStatus(@Param('userId') userId: string) {
     const users = await this.userService.findFirst30Users();
-    const followingConnections =
-      await this.connectionsService.getFollowing(userId);
-
-    const followingIds = followingConnections.map((c) =>
-      c.following._id.toString(),
-    );
+    const followingConnections = await this.connectionsService.getFollowing(userId);
+    const followingIds = followingConnections.map((c) => c.following._id.toString());
 
     return users.map((u) => ({
       ...u.toObject(),
       isFollowing: followingIds.includes((u._id as any).toString()),
     }));
   }
+
 
   /** ============================================================
    *  DELETE POR _id (Mongo)
