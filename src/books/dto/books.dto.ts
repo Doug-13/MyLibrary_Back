@@ -10,9 +10,11 @@ import {
 } from 'class-validator';
 
 export class CreateBooksDTO {
-  @IsNotEmpty()
+  // ⚠️ No seu service você gera book_id automaticamente.
+  // Deixe opcional para não quebrar o POST do app.
+  @IsOptional()
   @IsString()
-  readonly book_id!: string;
+  readonly book_id?: string;
 
   @IsNotEmpty()
   @IsString()
@@ -30,10 +32,16 @@ export class CreateBooksDTO {
   @IsString()
   readonly publisher?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  readonly publishedDate!: string;
+  readonly publishedDate?: string;
 
+  // ✅ NOVO: prateleira (onde o livro fica)
+  @IsOptional()
+  @IsString()
+  readonly prateleira?: string;
+
+  // ✅ seu “tipo do livro” (no app você manda genre como bookType)
   @IsOptional()
   @IsString()
   readonly genre?: string;
@@ -42,9 +50,10 @@ export class CreateBooksDTO {
   @IsString()
   readonly description?: string;
 
+  @IsOptional()
   @IsIn(['lido', 'não lido', 'lendo'])
   @IsString()
-  readonly status!: string;
+  readonly status?: string;
 
   @IsOptional()
   @IsNumber()
@@ -56,9 +65,10 @@ export class CreateBooksDTO {
   @IsString()
   readonly owner_id!: string;
 
+  @IsOptional()
   @IsIn(['public', 'private'])
   @IsString()
-  readonly visibility!: string;
+  readonly visibility?: string;
 
   @IsOptional()
   @IsString()
@@ -83,5 +93,18 @@ export class CreateBooksDTO {
 
   @IsOptional()
   @IsNumber()
-  currentPage?: number;
+  readonly currentPage?: number;
+
+  // (Opcional) se você estiver salvando esses campos vindos do Google Books:
+  @IsOptional()
+  @IsNumber()
+  readonly api_average_rating?: number;
+
+  @IsOptional()
+  @IsNumber()
+  readonly api_ratings_count?: number;
+
+  // (Opcional) se você estiver salvando source/provider (como no payload do seu app):
+  @IsOptional()
+  readonly source?: any;
 }

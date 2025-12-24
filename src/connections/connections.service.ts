@@ -113,7 +113,7 @@ export class ConnectionsService {
     // Filtra conexões onde populate resultou em null (referência apagada no banco)
     const validFollowers = (followers as any[]).filter(c => {
       if (!c.follower) {
-        console.warn(`ConnectionsService: connection ${c._id} has null follower (following=${userId})`);
+        console.warn(`ConnectionscvcvcService: connection ${c._id} has null follower (following=${userId})`);
         return false;
       }
       // c.follower pode ser objeto populado (com _id) ou ObjectId string
@@ -123,7 +123,7 @@ export class ConnectionsService {
 
     const validFollowing = (following as any[]).filter(c => {
       if (!c.following) {
-        console.warn(`ConnectionsService: connection ${c._id} has null following (follower=${userId})`);
+        console.warn(`ConnectionsServvcvice: connection ${c._id} has null following (follower=${userId})`);
         return false;
       }
       const id = (c.following as any)._id ? (c.following as any)._id : c.following;

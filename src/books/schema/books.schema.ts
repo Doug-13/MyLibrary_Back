@@ -23,6 +23,10 @@ export class Book {
   @Prop()
   publishedDate!: string;
 
+  // ✅ PRATELEIRA (NOVA)
+  @Prop({ default: 'Outros' })
+  prateleira!: string;
+
   @Prop()
   genre!: string;
 
@@ -56,7 +60,7 @@ export class Book {
   @Prop()
   currentPage?: number;
 
-  @Prop()
+  @Prop({ type: [String], default: [] })
   categories!: string[];
 }
 
