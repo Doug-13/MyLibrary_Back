@@ -1,39 +1,51 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InternalServerErrorException } from '@nestjs/common';
+import { Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { CreateBooksDTO } from './dto/books.dto';
+
 import { Book } from './schema/books.schema';
 import { LoansService } from '../loans/loans.service';
+import { CreateBooksDTO } from './dto/create-book.dto';
+import { UpdateBookDto } from './dto/update-book.dto';
+
+type BookFormat = 'physical' | 'pdf';
+
+type PdfFields = {
+  book_format?: BookFormat;
+  pdf_url?: string;
+  pdf_name?: string;
+  pdf_size?: number;
+  pdf_storage_path?: string;
+};
+
+type NormalizedPdfFields = {
+  book_format: BookFormat;
+  pdf_url: string;
+  pdf_name: string;
+  pdf_size?: number;
+  pdf_storage_path: string;
+};
 
 @Injectable()
 export class BooksService {
   constructor(
     @InjectModel(Book.name) private readonly bookModel: Model<Book>,
     private readonly loansService: LoansService,
-  ) { }
+  ) {}
 
-  // Método para buscar todos os livros
   async findAll(): Promise<Book[]> {
     return this.bookModel.find().exec();
   }
 
-  async findByFirebaseId(firebaseId: string) {
-    return this.bookModel.find({ firebaseId }).exec();
-  }
-
-  async getBooksByUserId(userId: string): Promise<Book[]> {
-    try {
-      console.log(`Buscando livros para o usuário com ID: ${userId}`);
-      const books = await this.bookModel.find({ owner_id: userId }).exec();
-      console.log(`Livros encontrados: ${books.length}`);
-      return books;
-    } catch (error) {
-      throw new InternalServerErrorException('Failed to retrieve books');
-    }
-  }
-
   async findByUserId(userId: string): Promise<Book[]> {
+    return this.bookModel.find({ owner_id: userId }).exec();
+  }
+
+  /**
+   * ✅ Compatibilidade (corrige seus erros em recommendations/users):
+   * Antes existia getBooksByUserId e outras partes do sistema chamam isso.
+   */
+  async getBooksByUserId(userId: string): Promise<Book[]> {
+    // aqui NÃO joga NotFound (pra não quebrar recomendações)
     return this.bookModel.find({ owner_id: userId }).exec();
   }
 
@@ -44,8 +56,8 @@ export class BooksService {
 
       const loans = await this.loansService.findAllLoans();
 
-      return userBooks.map(book => {
-        const loanDetails = loans.filter(loan => loan.idBook === book._id.toString());
+      return userBooks.map((book) => {
+        const loanDetails = loans.filter((loan) => loan.idBook === book._id.toString());
         return { ...book.toObject(), loans: loanDetails };
       });
     } catch (error) {
@@ -57,28 +69,22 @@ export class BooksService {
   async getShelvesByOwnerId(owner_id: string): Promise<string[]> {
     const shelves = await this.bookModel.distinct('prateleira', { owner_id });
 
-    const cleaned = (Array.isArray(shelves) ? shelves : [])
+    return (Array.isArray(shelves) ? shelves : [])
       .filter(Boolean)
       .map((s) => String(s).trim().replace(/\s+/g, ' '))
       .filter(Boolean)
-      // remove duplicados ignorando maiúsc/minúsc
-      .filter((s, i, arr) => arr.findIndex(x => x.toLowerCase() === s.toLowerCase()) === i)
+      .filter((s, i, arr) => arr.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === i)
       .sort((a, b) => a.localeCompare(b, 'pt-BR'));
-
-    return cleaned;
   }
 
   async findLoanedBooksByUser(userId: string): Promise<any[]> {
     try {
-      console.log(`Buscando livros emprestados para o usuário: ${userId}`);
-      const loanedBooks = await this.bookModel.find({
-        $and: [
-          { status: 'active' },
-          { $or: [{ owner_id: userId }, { requester_id: userId }] },
-        ],
-      }).exec();
+      const loanedBooks = await this.bookModel
+        .find({
+          $and: [{ status: 'active' }, { $or: [{ owner_id: userId }, { requester_id: userId }] }],
+        })
+        .exec();
 
-      console.log(`Livros encontrados: ${JSON.stringify(loanedBooks)}`);
       return loanedBooks;
     } catch (error) {
       console.error('Erro ao buscar livros emprestados pelo usuário:', error);
@@ -90,13 +96,12 @@ export class BooksService {
     if (!Types.ObjectId.isValid(bookId)) {
       throw new NotFoundException(`Invalid book ID format: ${bookId}`);
     }
+
     const book = await this.bookModel.findById(bookId).exec();
-    if (!book) {
-      throw new NotFoundException(`Book with ID ${bookId} not found`);
-    }
+    if (!book) throw new NotFoundException(`Book with ID ${bookId} not found`);
 
     const loans = await this.loansService.findAllLoans();
-    const bookLoans = loans.filter(loan => loan.idBook === bookId);
+    const bookLoans = loans.filter((loan) => loan.idBook === bookId);
 
     return { book, loans: bookLoans };
   }
@@ -106,47 +111,112 @@ export class BooksService {
   }
 
   async findOne(id: string): Promise<Book> {
-    console.log(`Searching for book with ID: ${id}`);
     if (!Types.ObjectId.isValid(id)) {
       throw new NotFoundException(`Invalid ID format: ${id}`);
     }
     const book = await this.bookModel.findById(id).exec();
-    if (!book) {
-      throw new NotFoundException(`Book with ID ${id} not found`);
-    }
+    if (!book) throw new NotFoundException(`Book with ID ${id} not found`);
     return book;
   }
 
-  async createBook(createBooksDTO: CreateBooksDTO): Promise<Book> {
+  /**
+   * ✅ NORMALIZADOR PDF/FÍSICO
+   * IMPORTANTÍSSIMO: retorna sempre o MESMO SHAPE (com pdf_* sempre presentes)
+   * Assim o TS não cria union e some o erro "pdf_url does not exist".
+   */
+  private normalizeFormatFields<T extends PdfFields>(dto: T): T & NormalizedPdfFields {
+    const format: BookFormat = (dto.book_format ?? 'physical') as BookFormat;
+
+    if (format === 'physical') {
+      // físico -> limpa pdf
+      return {
+        ...dto,
+        book_format: 'physical',
+        pdf_url: '',
+        pdf_name: '',
+        pdf_size: undefined,
+        pdf_storage_path: '',
+      } as T & NormalizedPdfFields;
+    }
+
+    // pdf -> exige url e garante defaults de meta
+    const pdfUrl = String(dto.pdf_url ?? '').trim();
+    if (!pdfUrl) {
+      throw new InternalServerErrorException('pdf_url é obrigatório quando book_format="pdf".');
+    }
+
+    return {
+      ...dto,
+      book_format: 'pdf',
+      pdf_url: pdfUrl,
+      pdf_name: String(dto.pdf_name ?? '').trim(),
+      pdf_size: dto.pdf_size,
+      pdf_storage_path: String(dto.pdf_storage_path ?? '').trim(),
+    } as T & NormalizedPdfFields;
+  }
+
+  async createBook(createBookDto: CreateBooksDTO): Promise<Book> {
     const bookId = `book-${Date.now()}`;
+
+    const normalized = this.normalizeFormatFields(createBookDto);
+
     const newBook = new this.bookModel({
-      ...createBooksDTO,
+      ...normalized,
       book_id: bookId,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     });
-    return newBook.save();
-  }
 
-  // (Opcional / duplicado do findAll) — manter por compatibilidade
-  async getAllBooks(): Promise<Book[]> {
-    return this.bookModel.find().exec();
+    return newBook.save();
   }
 
   async getBooksByOwnerId(owner_id: string): Promise<Book[]> {
     const books = await this.bookModel.find({ owner_id }).sort({ genre: 1 }).exec();
+
     if (!books || books.length === 0) {
       throw new NotFoundException(`Nenhum livro encontrado para o usuário com ID ${owner_id}`);
     }
-    const validBooks = books.filter(book => book.owner_id !== null && book.owner_id !== undefined);
-    return validBooks;
+
+    return books.filter((book) => book.owner_id != null);
   }
 
-  async updateBook(id: string, updateBookDTO: CreateBooksDTO): Promise<Book> {
-    const updatedBook = await this.bookModel.findByIdAndUpdate(id, updateBookDTO, { new: true });
-    if (!updatedBook) {
-      throw new NotFoundException(`Livro com ID ${id} não encontrado`);
+  async updateBook(id: string, updateBookDto: UpdateBookDto): Promise<Book> {
+    // Se o update contém book_format OU qualquer pdf_* aplicamos as regras
+    const hasFormatTouch = Object.prototype.hasOwnProperty.call(updateBookDto, 'book_format');
+    const hasPdfTouch =
+      Object.prototype.hasOwnProperty.call(updateBookDto, 'pdf_url') ||
+      Object.prototype.hasOwnProperty.call(updateBookDto, 'pdf_name') ||
+      Object.prototype.hasOwnProperty.call(updateBookDto, 'pdf_size') ||
+      Object.prototype.hasOwnProperty.call(updateBookDto, 'pdf_storage_path');
+
+    let payload: any = updateBookDto;
+
+    if (hasFormatTouch || hasPdfTouch) {
+      const current = await this.bookModel.findById(id).exec();
+      if (!current) throw new NotFoundException(`Livro com ID ${id} não encontrado`);
+
+      // merge do doc atual + update (para validar regras corretamente)
+      const merged = {
+        ...current.toObject(),
+        ...updateBookDto,
+      };
+
+      const normalized = this.normalizeFormatFields(merged);
+
+      // aplica somente os campos de formato/pdf (e o que veio no update)
+      payload = {
+        ...updateBookDto,
+        book_format: normalized.book_format,
+        pdf_url: normalized.pdf_url,
+        pdf_name: normalized.pdf_name,
+        pdf_size: normalized.pdf_size,
+        pdf_storage_path: normalized.pdf_storage_path,
+      };
     }
+
+    const updatedBook = await this.bookModel.findByIdAndUpdate(id, payload, { new: true });
+    if (!updatedBook) throw new NotFoundException(`Livro com ID ${id} não encontrado`);
+
     return updatedBook;
   }
 
@@ -155,10 +225,13 @@ export class BooksService {
     if (!books || books.length === 0) {
       throw new NotFoundException(`Nenhum livro encontrado para o usuário com ID ${owner_id}`);
     }
+
     const genres = books
-      .map(book => book.genre)
-      .filter(genre => genre && genre.trim() !== '');
-    return [...new Set(genres)];
+      .map((b) => b.genre)
+      .filter((g): g is string => typeof g === 'string' && g.trim() !== '')
+      .map((g) => g.trim());
+
+    return Array.from(new Set(genres));
   }
 
   async findBooksByIds(bookIds: string[]): Promise<Book[]> {
@@ -169,7 +242,7 @@ export class BooksService {
   async findLoanedBooks(): Promise<Book[]> {
     try {
       const loans = await this.loansService.findAllLoans();
-      const loanedBookIds = loans.map(loan => loan.idBook);
+      const loanedBookIds = loans.map((loan) => loan.idBook);
       if (loanedBookIds.length === 0) return [];
       return this.bookModel.find({ _id: { $in: loanedBookIds } }).exec();
     } catch (error) {
@@ -180,10 +253,7 @@ export class BooksService {
 
   async deleteBook(id: string): Promise<Book> {
     const deletedBook = await this.bookModel.findByIdAndDelete(id).exec();
-    if (!deletedBook) {
-      throw new NotFoundException(`Livro com ID ${id} não encontrado`);
-    }
+    if (!deletedBook) throw new NotFoundException(`Livro com ID ${id} não encontrado`);
     return deletedBook;
   }
 }
-

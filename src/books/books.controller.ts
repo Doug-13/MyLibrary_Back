@@ -1,13 +1,26 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, HttpException, HttpStatus, InternalServerErrorException } from '@nestjs/common';
+// src/books/books.controller.ts
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Param,
+  HttpException,
+  HttpStatus,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { BooksService } from './books.service';
-import { CreateBooksDTO } from './dto/books.dto';
 import { Book } from './schema/books.schema';
+import { CreateBooksDTO } from './dto/create-book.dto';
+import { UpdateBookDto } from './dto/update-book.dto';
 
 @Controller('books')
 export class BooksController {
-  constructor(private readonly booksService: BooksService) { }
+  constructor(private readonly booksService: BooksService) {}
 
-  /** 🔹 NOVA ROTA: retorna todos os livros (GET /books) */
+  /** GET /books */
   @Get()
   async getAllBooks(): Promise<Book[]> {
     try {
@@ -17,82 +30,83 @@ export class BooksController {
     }
   }
 
+  /** GET /books/:owner_id/shelves */
   @Get(':owner_id/shelves')
   async getShelvesByOwnerId(@Param('owner_id') owner_id: string): Promise<string[]> {
     return this.booksService.getShelvesByOwnerId(owner_id);
   }
 
-  // Rota para criar um novo livro
+  /** POST /books */
   @Post()
-  async createBook(@Body() createBooksDTO: CreateBooksDTO): Promise<Book> {
+  async createBook(@Body() createBookDto: CreateBooksDTO): Promise<Book> {
     try {
-      const book = await this.booksService.createBook(createBooksDTO);
-      return book;
+      return await this.booksService.createBook(createBookDto);
     } catch (error) {
       console.error('Erro ao cadastrar o livro:', error);
       throw new HttpException('Erro ao cadastrar o livro.', HttpStatus.INTERNAL_SERVER_ERROR);
     }
   }
 
+  /** GET /books/:userId/loaned/active */
   @Get(':userId/loaned/active')
   async getLoanedBooksByUser(@Param('userId') userId: string): Promise<any[]> {
     try {
-      const loanedBooks = await this.booksService.findLoanedBooksByUser(userId);
-      return loanedBooks;
+      return await this.booksService.findLoanedBooksByUser(userId);
     } catch (error) {
       throw new InternalServerErrorException('Erro ao recuperar livros emprestados pelo usuário');
     }
   }
 
-  // Rota para buscar todos os livros por usuário
+  /** GET /books/:userId */
   @Get(':userId')
   async getBooksByUserId(@Param('userId') userId: string): Promise<Book[]> {
     try {
-      const books = await this.booksService.findByUserId(userId);
-      return books; // retorna array vazio se não houver
+      return await this.booksService.findByUserId(userId);
     } catch (error) {
       throw new InternalServerErrorException('Failed to retrieve books');
     }
   }
 
+  /** GET /books/:userId/with-loans */
   @Get(':userId/with-loans')
   async getUserBooksWithLoans(@Param('userId') userId: string): Promise<any[]> {
     try {
-      const booksWithLoans = await this.booksService.findUserBooksWithLoans(userId);
-      return booksWithLoans;
+      return await this.booksService.findUserBooksWithLoans(userId);
     } catch (error) {
       throw new InternalServerErrorException('Erro ao recuperar livros e empréstimos do usuário');
     }
   }
 
-  // Rota para buscar um livro único pelo ID
+  /** GET /books/:id/book */
   @Get(':id/book')
   async getBookById(@Param('id') id: string): Promise<Book> {
     return this.booksService.findOne(id);
   }
 
+  /** GET /books/:owner_id/genres */
   @Get(':owner_id/genres')
   async getGenresByOwnerId(@Param('owner_id') owner_id: string): Promise<string[]> {
     const genres = await this.booksService.getGenresByOwnerId(owner_id);
-    return genres.filter(genre => genre && genre.trim() !== '');
+    return genres.filter((genre) => genre && genre.trim() !== '');
   }
 
+  /** GET /books/public/:owner_id */
   @Get('public/:owner_id')
   async getPublicBooks(@Param('owner_id') owner_id: string): Promise<Book[]> {
     try {
-      const books = await this.booksService.findPublicBooks(owner_id);
-      return books;
+      return await this.booksService.findPublicBooks(owner_id);
     } catch (error) {
       throw new InternalServerErrorException('Failed to retrieve public books');
     }
   }
 
-  // Rota para buscar livros pelo owner_id
-  @Get(':owner_id')
+  /** ✅ Mantém sua intenção, mas sem conflito: GET /books/owner/:owner_id */
+  @Get('owner/:owner_id')
   async getBooksByOwnerId(@Param('owner_id') owner_id: string): Promise<Book[]> {
     return this.booksService.getBooksByOwnerId(owner_id);
   }
 
+  /** GET /books/:id/loans */
   @Get(':id/loans')
   async getBookWithLoans(@Param('id') id: string): Promise<any> {
     try {
@@ -102,16 +116,13 @@ export class BooksController {
     }
   }
 
-  // Rota para atualizar um livro pelo ID
+  /** PUT /books/:id */
   @Put(':id')
-  async updateBook(
-    @Param('id') id: string,
-    @Body() updateBookDTO: CreateBooksDTO,
-  ): Promise<Book> {
-    return this.booksService.updateBook(id, updateBookDTO);
+  async updateBook(@Param('id') id: string, @Body() updateBookDto: UpdateBookDto): Promise<Book> {
+    return this.booksService.updateBook(id, updateBookDto);
   }
 
-  // Rota para deletar um livro pelo ID
+  /** DELETE /books/:id */
   @Delete(':id')
   async deleteBook(@Param('id') id: string): Promise<Book> {
     return this.booksService.deleteBook(id);

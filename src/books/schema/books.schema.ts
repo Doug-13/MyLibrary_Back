@@ -1,67 +1,103 @@
+// src/books/schema/books.schema.ts
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 
 export type BookDocument = Book & Document;
+export type BookFormat = 'physical' | 'pdf';
 
 @Schema({ timestamps: true })
 export class Book {
-  @Prop({ required: true, unique: true })
-  book_id!: string;
-
-  @Prop({ required: true })
+  // ====== campos atuais (mantém) ======
+  @Prop({ required: true, trim: true })
   title!: string;
 
-  @Prop({ required: true })
+  @Prop({ required: true, trim: true })
   author!: string;
 
-  @Prop()
-  isbn!: string;
+  @Prop({ default: 'N/A', trim: true })
+  isbn?: string;
 
-  @Prop()
-  publisher!: string;
+  @Prop({ default: 'Desconhecido', trim: true })
+  publisher?: string;
 
-  @Prop()
-  publishedDate!: string;
+  @Prop({ default: 'N/A', trim: true })
+  publishedDate?: string;
 
-  // ✅ PRATELEIRA (NOVA)
-  @Prop({ default: 'Outros' })
-  prateleira!: string;
+  @Prop({ default: 'Sem descrição', trim: true })
+  description?: string;
 
-  @Prop()
-  genre!: string;
+  @Prop({ default: '', trim: true })
+  image_url?: string;
 
-  @Prop()
-  description!: string;
+  @Prop({ default: 0 })
+  page_count?: number;
 
-  @Prop({ enum: ['lido', 'não lido', 'lendo'], default: 'não lido' })
-  status!: string;
+  @Prop({ enum: ['public', 'private'], default: 'private', index: true })
+  visibility?: 'public' | 'private';
 
-  @Prop({ type: Number, min: 1, max: 5 })
-  rating!: number;
+  @Prop({ enum: ['lido', 'lendo', 'não lido'], default: 'não lido', index: true })
+  status?: 'lido' | 'lendo' | 'não lido';
 
-  @Prop()
-  owner_id!: string;
+  @Prop({ default: 0 })
+  rating?: number;
 
-  @Prop({ enum: ['public', 'private'], default: 'private' })
-  visibility!: string;
-
-  @Prop()
-  image_url!: string;
-
-  @Prop()
-  page_count!: number;
-
-  @Prop()
-  language!: string;
-
-  @Prop()
-  edition!: string;
-
-  @Prop()
+  @Prop({ default: 0 })
   currentPage?: number;
 
-  @Prop({ type: [String], default: [] })
-  categories!: string[];
+  @Prop({ default: 'Outros', trim: true, index: true })
+  prateleira?: string;
+
+  @Prop({ default: 'Outro', trim: true, index: true })
+  genre?: string;
+
+  @Prop({ required: true, index: true })
+  owner_id!: string;
+
+  @Prop({ type: Object, default: {} })
+  source?: any;
+
+  @Prop({ default: undefined })
+  api_average_rating?: number;
+
+  @Prop({ default: undefined })
+  api_ratings_count?: number;
+
+  // ====== ✅ NOVOS CAMPOS ======
+
+  @Prop({ enum: ['physical', 'pdf'], default: 'physical', index: true })
+  book_format?: BookFormat;
+
+  @Prop({ default: '', trim: true, maxlength: 2000 })
+  notes?: string;
+
+  @Prop({ default: '', trim: true })
+  pdf_url?: string;
+
+  @Prop({ default: '', trim: true })
+  pdf_name?: string;
+
+  @Prop({ default: undefined })
+  pdf_size?: number;
+
+  @Prop({ default: '', trim: true })
+  pdf_storage_path?: string;
+
+  // Mantém sua ideia de book_id se já usa no app
+  @Prop({ default: '', index: true })
+  book_id?: string;
 }
 
 export const BookSchema = SchemaFactory.createForClass(Book);
+
+// ✅ garantia extra no Mongo: se format=pdf, exigir pdf_url
+BookSchema.pre('validate', function (next) {
+  const doc = this as any;
+
+  const format = doc.book_format || 'physical';
+  if (format === 'pdf') {
+    const hasUrl = typeof doc.pdf_url === 'string' && doc.pdf_url.trim().length > 0;
+    if (!hasUrl) return next(new Error('pdf_url é obrigatório quando book_format="pdf".'));
+  }
+
+  return next();
+});
