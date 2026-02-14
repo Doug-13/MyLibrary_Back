@@ -1,10 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { NotificationDocument } from './schemas/notifications.schema';
 import { CreateNotificationDto } from './dto/CreateNotificationDto';
 import { ConnectionsService } from '../connections/connections.service'; // Importa o serviço de conexões
 
+// ✅ NOVO
+import { PushTokensService } from '../push/push.service';
+import { FcmService } from '../push/fcm.service';
 
 // import { UserBookDto } from './dto/UserBookDto';
 // import { UserDocument } from 'src/user/schema/users.schema';  // Corrigindo a importação do UserDocument
@@ -12,54 +15,116 @@ import { ConnectionsService } from '../connections/connections.service'; // Impo
 
 @Injectable()
 export class NotificationsService {
+    private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     @InjectModel('Notification') private readonly notificationModel: Model<NotificationDocument>,
     private readonly connectionsService: ConnectionsService,
-    // @InjectModel('users') private readonly userModel: Model<UserDocument>,  // Alterado para 'users'
-    // @InjectModel('Book') private readonly bookModel: Model<BookDocument>,  // Injeção do modelo Book
+    // ✅ NOVO
+    private readonly pushTokens: PushTokensService,
+    private readonly fcm: FcmService,
   ) { }
 
-  // Método para criar uma nova notificação
+
+  private buildPushText(messageType: string) {
+    switch (messageType) {
+      case 'newFollower':
+        return { title: 'Novo seguidor', body: 'Alguém começou a te seguir 👋' };
+      default:
+        return { title: 'Bibliotech', body: 'Você tem uma nova notificação' };
+    }
+  }
+
   async create(createNotificationDto: CreateNotificationDto): Promise<NotificationDocument> {
     const { recipient_id, user_id, messageType, book_id } = createNotificationDto;
 
-    // Log para verificar os valores que estão sendo passados para a criação
-    console.log('Tentando criar notificação com os dados:', createNotificationDto);
-
-    // Tente encontrar uma notificação existente com os mesmos campos principais
-    const existingNotification = await this.notificationModel.findOne({
+    const existing = await this.notificationModel.findOne({
       recipient_id,
       messageType,
       book_id,
       user_id,
     });
 
-    // Log para verificar se encontramos uma notificação existente
-    if (existingNotification) {
-      console.log('Notificação existente encontrada:', existingNotification);
-
-      // Sobrescreve os campos atualizados na notificação existente
-      Object.assign(existingNotification, createNotificationDto);
-      console.log('Notificação existente atualizada:', existingNotification);
-
-      return existingNotification.save();
+    if (existing) {
+      Object.assign(existing, createNotificationDto);
+      return existing.save(); // ✅ não envia push em update (evita spam)
     }
 
-    // Log para verificar que não encontramos uma notificação existente
-    console.log('Nenhuma notificação existente encontrada, criando uma nova.');
+    const saved = await new this.notificationModel(createNotificationDto).save();
 
-    // Se não existir, cria uma nova notificação
-    const newNotification = new this.notificationModel(createNotificationDto);
-
+    // ✅ PUSH (somente quando é nova)
     try {
-      const savedNotification = await newNotification.save();
-      console.log('Nova notificação salva com sucesso:', savedNotification);
-      return savedNotification;
-    } catch (error) {
-      console.error('Erro ao salvar nova notificação:', error);
-      throw error; // Repassa o erro para que possa ser tratado ou logado em outro lugar
+      // (se você usa "allFriends", aqui você pode decidir não enviar push)
+      if (recipient_id !== 'allFriends') {
+        const tokens = await this.pushTokens.getTokensByUser(String(recipient_id));
+        const txt = this.buildPushText(messageType);
+
+        const result = await this.fcm.sendToTokens({
+          tokens,
+          title: txt.title,
+          body: txt.body,
+          data: {
+            notificationId: String(saved._id),
+            messageType: String(messageType),
+            recipient_id: String(recipient_id),
+            user_id: String(user_id),
+            book_id: book_id ? String(book_id) : '',
+            screen: 'Notifications',
+          },
+        });
+
+        if (result?.invalid?.length) {
+          await this.pushTokens.removeTokens(result.invalid);
+        }
+      }
+    } catch (e) {
+      this.logger.error('Erro ao enviar push', e as any);
     }
+
+    return saved;
   }
+
+  // // Método para criar uma nova notificação
+  // async create(createNotificationDto: CreateNotificationDto): Promise<NotificationDocument> {
+  //   const { recipient_id, user_id, messageType, book_id } = createNotificationDto;
+
+  //   // Log para verificar os valores que estão sendo passados para a criação
+  //   console.log('Tentando criar notificação com os dados:', createNotificationDto);
+
+  //   // Tente encontrar uma notificação existente com os mesmos campos principais
+  //   const existingNotification = await this.notificationModel.findOne({
+  //     recipient_id,
+  //     messageType,
+  //     book_id,
+  //     user_id,
+  //   });
+
+  //   // Log para verificar se encontramos uma notificação existente
+  //   if (existingNotification) {
+  //     console.log('Notificação existente encontrada:', existingNotification);
+
+  //     // Sobrescreve os campos atualizados na notificação existente
+  //     Object.assign(existingNotification, createNotificationDto);
+  //     console.log('Notificação existente atualizada:', existingNotification);
+
+  //     return existingNotification.save();
+  //   }
+
+  //   // Log para verificar que não encontramos uma notificação existente
+  //   console.log('Nenhuma notificação existente encontrada, criando uma nova.');
+
+  //   // Se não existir, cria uma nova notificação
+  //   const newNotification = new this.notificationModel(createNotificationDto);
+
+  //   try {
+  //     const savedNotification = await newNotification.save();
+  //     console.log('Nova notificação salva com sucesso:', savedNotification);
+  //     return savedNotification;
+  //   } catch (error) {
+  //     console.error('Erro ao salvar nova notificação:', error);
+  //     throw error; // Repassa o erro para que possa ser tratado ou logado em outro lugar
+  //   }
+  // }
 
   // Método para buscar todas as notificações de um destinatário específico
   async findAll(recipient_id: string): Promise<NotificationDocument[]> {
@@ -116,7 +181,7 @@ export class NotificationsService {
       }
     ]);
   }
-  
+
 
   async getMutualFriendIdsWithDate(userId: string): Promise<{ friendId: string; connectionDate: Date }[]> {
     return this.connectionsService.getMutualFriendIds(userId);
