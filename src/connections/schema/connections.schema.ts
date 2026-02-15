@@ -1,10 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
 
-// Define o tipo do documento
 export type ConnectionDocument = Connections & Document;
 
-@Schema({ timestamps: true }) // inclui createdAt e updatedAt automaticamente
+@Schema({ timestamps: true })
 export class Connections {
   @Prop({ type: Types.ObjectId, ref: 'Users', required: true })
   follower!: Types.ObjectId;
@@ -17,3 +16,8 @@ export class Connections {
 }
 
 export const ConnectionsSchema = SchemaFactory.createForClass(Connections);
+
+// ✅ índices (fora da classe)
+ConnectionsSchema.index({ follower: 1 });
+ConnectionsSchema.index({ following: 1 });
+ConnectionsSchema.index({ follower: 1, following: 1 }, { unique: true });

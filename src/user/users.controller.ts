@@ -20,7 +20,7 @@ export class UserController {
     private readonly userService: UserService,
     private readonly connectionsService: ConnectionsService,
     private readonly booksService: BooksService,
-  ) {}
+  ) { }
 
   /** ============================================================
    *  BUSCA GLOBAL
@@ -151,8 +151,15 @@ export class UserController {
     };
   }
 
+  /** ============================================================
+   *  SUGESTÕES DE AMIZADE
+   *  GET /users/id/:userId/suggestions?limit=30
+   *  ============================================================ */
+  @Get('id/:userId/suggestions')
+  async suggestions(@Param('userId') userId: string, @Query('limit') limit = '30') {
+    return this.userService.getFriendSuggestions(userId, Number(limit) || 30);
+  }
 
-  
 
   /** ============================================================
    *  DELETE POR Mongo _id
