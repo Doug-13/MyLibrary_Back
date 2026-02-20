@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 
 import { NotificationDocument } from './schemas/notifications.schema';
 import { CreateNotificationDto } from './dto/CreateNotificationDto';
@@ -9,6 +9,20 @@ import { ConnectionsService } from '../connections/connections.service';
 // ✅ PUSH
 import { PushTokensService } from '../push/push.service';
 import { FcmService } from '../push/fcm.service';
+
+type RichNotification = {
+  _id: any;
+  recipient_id: string;
+  created_at: Date;
+  user_id: any;
+  messageType: string;
+
+  senderName?: string | null;
+  senderPhotoUrl?: string | null;
+
+  bookTitle?: string | null;
+  bookCoverUrl?: string | null;
+};
 
 @Injectable()
 export class NotificationsService {
@@ -20,34 +34,103 @@ export class NotificationsService {
 
     private readonly connectionsService: ConnectionsService,
 
-    // ✅ PUSH
     private readonly pushTokens: PushTokensService,
     private readonly fcm: FcmService,
-  ) {}
+  ) { }
 
-  private buildPushText(messageType: string) {
+  private buildPushText(
+    messageType: string,
+    ctx: { senderName?: string; bookTitle?: string },
+  ) {
+    const sender = ctx.senderName || 'Alguém';
+    const book = ctx.bookTitle ? `"${ctx.bookTitle}"` : 'um livro';
+
     switch (messageType) {
       case 'newFollower':
-        return { title: 'Novo seguidor', body: 'Alguém começou a te seguir 👋' };
+        return { title: 'Novo seguidor', body: `${sender} começou a te seguir 👋` };
 
-      // você pode adicionar outros messageType aqui
-      // case 'loanRequest': ...
+      case 'loanRequest': {
+        const body = ctx.bookTitle
+          ? `${sender} tem interesse em "${ctx.bookTitle}"`
+          : `${sender} tem interesse em um dos seus livros 📚`;
+        return { title: 'Interesse em Empréstimo', body };
+      }
+
+      case 'loanApproved':
+        return { title: 'Empréstimo aprovado', body: `${sender} aprovou o empréstimo de ${book}` };
+
+      case 'returnReminder':
+        return { title: 'Lembrete de devolução', body: `Hora de devolver ${book} ⏰` };
 
       default:
         return { title: 'Bibliotech', body: 'Você tem uma nova notificação' };
     }
   }
 
-  /**
-   * Cria notificação no banco e envia push (somente quando a notificação é NOVA).
-   * Logs adicionados para descobrir a causa quando "não envia".
-   */
+  private async getRichNotificationById(id: string): Promise<RichNotification | null> {
+    const _id = new Types.ObjectId(id);
+
+    const [n] = await this.notificationModel.aggregate([
+      { $match: { _id } },
+      {
+        $addFields: {
+          user_id: { $toObjectId: '$user_id' },
+
+          // ✅ evita erro quando book_id é null/''/undefined
+          book_id: {
+            $cond: [
+              {
+                $and: [
+                  { $ne: ['$book_id', null] },
+                  { $ne: ['$book_id', ''] },
+                ],
+              },
+              { $toObjectId: '$book_id' },
+              null,
+            ],
+          },
+        },
+      },
+      {
+        $lookup: {
+          from: 'users',
+          localField: 'user_id',
+          foreignField: '_id',
+          as: 'user_info',
+        },
+      },
+      {
+        $lookup: {
+          from: 'books',
+          localField: 'book_id',
+          foreignField: '_id',
+          as: 'book_info',
+        },
+      },
+      { $unwind: { path: '$user_info', preserveNullAndEmptyArrays: true } },
+      { $unwind: { path: '$book_info', preserveNullAndEmptyArrays: true } },
+      {
+        $project: {
+          _id: 1,
+          recipient_id: 1,
+          created_at: 1,
+          user_id: 1,
+          messageType: 1,
+
+          senderName: { $ifNull: ['$user_info.nome_completo', null] },
+          senderPhotoUrl: { $ifNull: ['$user_info.foto_perfil', null] },
+
+          bookTitle: { $ifNull: ['$book_info.title', null] },
+          bookCoverUrl: { $ifNull: ['$book_info.image_url', null] },
+        },
+      },
+    ]);
+
+    return (n as RichNotification) || null;
+  }
+
   async create(createNotificationDto: CreateNotificationDto): Promise<NotificationDocument> {
     const { recipient_id, user_id, messageType, book_id } = createNotificationDto;
-
-    this.logger.log(
-      `[CREATE] recipient=${recipient_id} from=${user_id} type=${messageType} book=${book_id ?? '-'}`
-    );
 
     // 1) evita duplicar
     const existing = await this.notificationModel.findOne({
@@ -59,20 +142,22 @@ export class NotificationsService {
 
     if (existing) {
       this.logger.warn(
-        `[CREATE] DUPLICADA -> update sem push. id=${existing._id} recipient=${recipient_id} type=${messageType}`
+        `[CREATE] DUPLICADA -> update sem push. id=${existing._id} recipient=${recipient_id} type=${messageType}`,
       );
-
       Object.assign(existing, createNotificationDto);
-      return existing.save(); // ✅ não envia push em update (evita spam)
+      return existing.save();
     }
 
-    // 2) salva a notificação
+    // 2) salva
+    this.logger.log(
+      `[CREATE] recipient=${recipient_id} from=${user_id} type=${messageType} book=${book_id ?? '-'}`,
+    );
+
     const saved = await new this.notificationModel(createNotificationDto).save();
     this.logger.log(`[CREATE] NOVA salva id=${saved._id}`);
 
-    // 3) envia push
+    // 3) push (DATA-ONLY)
     try {
-      // (se você usa "allFriends", aqui você pode decidir não enviar push)
       if (String(recipient_id) === 'allFriends') {
         this.logger.log('[PUSH] SKIP recipient=allFriends');
         return saved;
@@ -80,37 +165,51 @@ export class NotificationsService {
 
       const rawTokens = await this.pushTokens.getTokensByUser(String(recipient_id));
 
-      // aceita tokens como string[] ou objetos [{token:...}]
-      const tokens = (rawTokens || [])
-        .map((t: any) => (typeof t === 'string' ? t : t?.token))
-        .filter(Boolean);
+      // ✅ normaliza (string[] esperado)
+      const tokens = (rawTokens || []).filter(Boolean);
 
       this.logger.log(`[PUSH] tokens encontrados=${tokens.length} recipient=${recipient_id}`);
+      if (!tokens.length) return saved;
 
-      if (!tokens.length) {
-        this.logger.warn(`[PUSH] SEM TOKENS para recipient=${recipient_id} -> não enviou`);
-        return saved;
-      }
+      const rich = await this.getRichNotificationById(String(saved._id));
 
-      const txt = this.buildPushText(messageType);
+      const txt = this.buildPushText(messageType, {
+        senderName: rich?.senderName ?? undefined,
+        bookTitle: rich?.bookTitle ?? undefined,
+      });
 
+      // ✅ DATA-ONLY: title/body também vão no data (Notifee vai ler daqui)
+      const data: Record<string, string> = {
+        // texto base
+        title: String(txt.title),
+        body: String(txt.body),
+
+        // ids
+        notificationId: String(saved._id),
+        messageType: String(messageType),
+        recipient_id: String(recipient_id),
+        user_id: String(user_id),
+        book_id: book_id ? String(book_id) : '',
+
+        // imagens
+        senderPhotoUrl: String(rich?.senderPhotoUrl ?? ''),
+        bookCoverUrl: String(rich?.bookCoverUrl ?? ''),
+
+        // navegação
+        screen: 'Chat',
+      };
+
+      // ✅ aqui resolve o erro TS: agora envia title/body no topo
       const result = await this.fcm.sendToTokens({
         tokens,
         title: txt.title,
         body: txt.body,
-        data: {
-          notificationId: String(saved._id),
-          messageType: String(messageType),
-          recipient_id: String(recipient_id),
-          user_id: String(user_id),
-          book_id: book_id ? String(book_id) : '',
-          screen: 'Notifications',
-        },
+        data,
       });
 
       this.logger.log(`[PUSH] FCM result=${JSON.stringify(result)}`);
 
-      if (result?.invalid?.length) {
+      if (result && 'invalid' in result && result.invalid?.length) {
         await this.pushTokens.removeTokens(result.invalid);
         this.logger.warn(`[PUSH] removidos tokens inválidos=${result.invalid.length}`);
       }
@@ -137,7 +236,13 @@ export class NotificationsService {
       {
         $addFields: {
           user_id: { $toObjectId: '$user_id' },
-          book_id: { $toObjectId: { $ifNull: ['$book_id', null] } },
+          book_id: {
+            $cond: [
+              { $and: [{ $ne: ['$book_id', null] }, { $ne: ['$book_id', ''] }] },
+              { $toObjectId: '$book_id' },
+              null,
+            ],
+          },
         },
       },
       {
@@ -176,7 +281,7 @@ export class NotificationsService {
   }
 
   async getMutualFriendIdsWithDate(
-    userId: string
+    userId: string,
   ): Promise<{ friendId: string; connectionDate: Date }[]> {
     return this.connectionsService.getMutualFriendIds(userId);
   }
@@ -195,15 +300,17 @@ export class NotificationsService {
 
   async findAllFriendsNotifications(userId: string) {
     const notifications = await this.notificationModel.aggregate([
-      {
-        $match: {
-          user_id: userId,
-        },
-      },
+      { $match: { user_id: userId } },
       {
         $addFields: {
           user_id: { $toObjectId: '$user_id' },
-          book_id: { $toObjectId: '$book_id' },
+          book_id: {
+            $cond: [
+              { $and: [{ $ne: ['$book_id', null] }, { $ne: ['$book_id', ''] }] },
+              { $toObjectId: '$book_id' },
+              null,
+            ],
+          },
         },
       },
       {
@@ -223,7 +330,7 @@ export class NotificationsService {
         },
       },
       { $unwind: '$user_info' },
-      { $unwind: '$book_info' },
+      { $unwind: { path: '$book_info', preserveNullAndEmptyArrays: true } },
       {
         $project: {
           recipient_id: 1,
@@ -234,8 +341,8 @@ export class NotificationsService {
           image_url: 1,
           nome_completo: '$user_info.nome_completo',
           foto_perfil: '$user_info.foto_perfil',
-          titleBook: '$book_info.title',
-          imageBook: '$book_info.image_url',
+          titleBook: { $ifNull: ['$book_info.title', null] },
+          imageBook: { $ifNull: ['$book_info.image_url', null] },
           status: 1,
           message: 1,
           read_at: 1,
@@ -260,7 +367,7 @@ export class NotificationsService {
     return this.notificationModel.findByIdAndUpdate(
       id,
       { status: 'read', read_at: new Date() },
-      { new: true }
+      { new: true },
     );
   }
 }
