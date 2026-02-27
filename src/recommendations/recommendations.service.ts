@@ -1,5 +1,5 @@
 // src/recommendations/recommendations.service.ts
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { GoogleBooksService } from './google-books.service';
 
 type OwnedBook = {
@@ -230,7 +230,9 @@ function stripVolumePart(title: string) {
 
 @Injectable()
 export class RecommendationsService {
-  constructor(private readonly google: GoogleBooksService) {}
+  private readonly logger = new Logger(RecommendationsService.name);
+
+  constructor(private readonly google: GoogleBooksService) { }
 
   /**
    * Recomendações “descoberta”
@@ -246,12 +248,15 @@ export class RecommendationsService {
 
     const limit = clamp(Number(options?.limit ?? 30), 1, 60);
 
+    this.logger.log(`fromOwnedBooks start user=${user?._id || 'n/a'} owned=${ownedBooks?.length || 0} lang=${lang} fp=${fp} limit=${limit}`);
+
     if (
       user?.recommendations_cache &&
       user.recommendations_cache.libraryFingerprint === fp &&
       cacheValid(user.recommendations_cache.updatedAt, cacheHours) &&
       Array.isArray(user.recommendations_cache.items)
     ) {
+      this.logger.log(`fromOwnedBooks cache-hit items=${user.recommendations_cache.items.length}`);
       return {
         profile: user.ai_profile,
         items: user.recommendations_cache.items.slice(0, limit),
@@ -262,10 +267,59 @@ export class RecommendationsService {
     const features = this.buildFeatures(user, ownedBooks);
 
     const candidates = await this.fetchCandidatesDeep(features, lang);
+
+    // ✅ Se o Google/fornecedor falhou total (ex: 429) e não há candidatos,
+    // não sobrescreva o cache com vazio. Degradação: retorna cache anterior.
+    if (!Array.isArray(candidates) || candidates.length === 0) {
+      const hasOld =
+        Array.isArray(user?.recommendations_cache?.items) &&
+        user.recommendations_cache.items.length > 0;
+
+      if (hasOld) {
+        this.logger.warn(
+          `fromOwnedBooks degraded: provider unavailable -> returning previous cache items=${user.recommendations_cache.items.length}`,
+        );
+
+        return {
+          profile: user.ai_profile,
+          items: user.recommendations_cache.items.slice(0, limit),
+          cachedAt: user.recommendations_cache.updatedAt,
+          degraded: true,
+        } as any;
+      }
+
+      throw new ServiceUnavailableException(
+        'Indicações temporariamente indisponíveis (limite do provedor). Tente novamente em alguns minutos.',
+      );
+    }
+
     const ranked = this.rankAndExplain(features, ownedBooks, candidates, lang);
+
+    // ✅ Se não conseguiu ranquear nada, não cacheie vazio (mantém cache anterior se existir)
+    if (!ranked.length) {
+      const hasOld =
+        Array.isArray(user?.recommendations_cache?.items) &&
+        user.recommendations_cache.items.length > 0;
+
+      if (hasOld) {
+        this.logger.warn(`fromOwnedBooks ranked=0 -> returning previous cache`);
+        return {
+          profile: user.ai_profile,
+          items: user.recommendations_cache.items.slice(0, limit),
+          cachedAt: user.recommendations_cache.updatedAt,
+          degraded: true,
+        } as any;
+      }
+
+      throw new ServiceUnavailableException(
+        'Sem indicações disponíveis no momento. Tente novamente em alguns minutos.',
+      );
+    }
 
     const storeMax = clamp(Number(process.env.RECO_STORE_MAX || 80), 15, 150);
     const itemsToStore = ranked.slice(0, storeMax);
+
+    this.logger.log(`fromOwnedBooks ranked=${ranked.length} storeMax=${storeMax} storing=${itemsToStore.length}`);
 
     const profile = {
       headline: this.makeHeadline(user, features),
@@ -413,26 +467,53 @@ export class RecommendationsService {
 
     for (const t of extraTopics) queries.push(`subject:"${t}"`);
 
-    const uniq = [...new Set(queries)].slice(0, 16);
+    // ✅ reduz o volume (evita tempestade)
+    const uniq = [...new Set(queries)].slice(0, Number(process.env.RECO_QUERY_LIMIT || 10));
 
-    const maxResults = clamp(Number(process.env.RECO_GOOGLE_MAX_RESULTS || 30), 10, 40);
-
-    const batches = await Promise.allSettled(
-      uniq.map((q) => this.google.search({ q, lang, maxResults })),
-    );
+    const maxResults = clamp(Number(process.env.RECO_GOOGLE_MAX_RESULTS || 20), 10, 40);
+    this.logger.log(`fetchCandidatesDeep queries=${uniq.length} lang=${lang} maxResults=${maxResults}`);
 
     const map = new Map<string, any>();
-    for (const r of batches) {
-      if (r.status !== 'fulfilled') continue;
-      const arr = r.value || [];
-      for (const it of arr || []) {
-        if (it?.id && !map.has(it.id)) map.set(it.id, it);
+
+    // ✅ execução controlada (pool pequeno) + stop se bater 429
+    const pool = clamp(Number(process.env.RECO_GOOGLE_POOL || 2), 1, 3);
+    let idx = 0;
+    let stop = false;
+    let fail429 = 0;
+    let otherFail = 0;
+
+    const worker = async () => {
+      while (!stop) {
+        const q = uniq[idx++];
+        if (!q) return;
+
+        try {
+          const arr = await this.google.search({ q, lang, maxResults });
+          for (const it of arr || []) {
+            if (it?.id && !map.has(it.id)) map.set(it.id, it);
+          }
+        } catch (e: any) {
+          const status = e?.response?.status || e?.status;
+
+          if (status === 429) {
+            fail429++;
+            stop = true; // ✅ para cedo (circuit breaker já está no GoogleBooksService)
+            return;
+          }
+
+          otherFail++;
+        }
       }
-    }
+    };
+
+    await Promise.all(Array.from({ length: pool }, worker));
+
+    this.logger.log(
+      `fetchCandidatesDeep done unique=${map.size} fail429=${fail429} otherFail=${otherFail} stopped=${stop}`,
+    );
 
     return [...map.values()];
   }
-
   // -------------------- Owned index --------------------
   private buildOwnedIndex(ownedBooks: OwnedBook[]) {
     const ownedIsbn = new Set<string>();
@@ -734,7 +815,7 @@ export class RecommendationsService {
           categories: v.categories || [],
           description: v.description,
           isbn,
-          price, 
+          price,
           score: Number(score.toFixed(4)),
         });
       }
