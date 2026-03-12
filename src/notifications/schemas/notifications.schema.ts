@@ -1,28 +1,50 @@
 import { Schema, Document } from 'mongoose';
 
-// Definição do schema com índice único
 export const NotificationSchema = new Schema({
   recipient_id: { type: String, required: true },
-  book_id: { type: String, required: false },
-  created_at: { type: Date, default: Date.now },
   user_id: { type: String, required: true },
-  messageType: { type: String, required: true }, // Campo atualizado
+
+  book_id: { type: String, required: false, default: null },
+  challenge_id: { type: String, required: false, default: null },
+
+  created_at: { type: Date, default: Date.now },
+
+  messageType: { type: String, required: true },
+  message: { type: String, required: false, default: '' },
+
+  status: {
+    type: String,
+    enum: ['unread', 'read'],
+    default: 'unread',
+  },
+  read_at: { type: Date, required: false, default: null },
 });
 
 NotificationSchema.index(
-  { recipient_id: 1, user_id: 1, book_id: 1, messageType: 1 },
-  { unique: true, name: 'unique_notification_constraint' }
+  {
+    recipient_id: 1,
+    user_id: 1,
+    book_id: 1,
+    challenge_id: 1,
+    messageType: 1,
+  },
+  { unique: true, name: 'unique_notification_constraint' },
 );
 
-// Definição da interface
 export interface Notification {
   recipient_id: string;
-  book_id?: string;
-  created_at: Date;
   user_id: string;
-  messageType: string;
 
+  book_id?: string | null;
+  challenge_id?: string | null;
+
+  created_at: Date;
+
+  messageType: string;
+  message?: string;
+
+  status?: 'unread' | 'read';
+  read_at?: Date | null;
 }
 
-// Tipo do documento para o Mongoose
 export type NotificationDocument = Notification & Document;

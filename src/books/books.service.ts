@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, NotFoundException, InternalServerErrorException, forwardRef, Inject } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -6,6 +6,7 @@ import { Book } from './schema/books.schema';
 import { LoansService } from '../loans/loans.service';
 import { CreateBooksDTO } from './dto/create-book.dto';
 import { UpdateBookDto } from './dto/update-book.dto';
+import { GamificationService } from '../gamification/gamification.service';
 
 type BookFormat = 'physical' | 'pdf';
 
@@ -30,6 +31,8 @@ export class BooksService {
   constructor(
     @InjectModel(Book.name) private readonly bookModel: Model<Book>,
     private readonly loansService: LoansService,
+    @Inject(forwardRef(() => GamificationService))
+    private readonly gamificationService: GamificationService,
   ) {}
 
   async findAll(): Promise<Book[]> {
@@ -40,12 +43,7 @@ export class BooksService {
     return this.bookModel.find({ owner_id: userId }).exec();
   }
 
-  /**
-   * ✅ Compatibilidade (corrige seus erros em recommendations/users):
-   * Antes existia getBooksByUserId e outras partes do sistema chamam isso.
-   */
   async getBooksByUserId(userId: string): Promise<Book[]> {
-    // aqui NÃO joga NotFound (pra não quebrar recomendações)
     return this.bookModel.find({ owner_id: userId }).exec();
   }
 
@@ -119,16 +117,10 @@ export class BooksService {
     return book;
   }
 
-  /**
-   * ✅ NORMALIZADOR PDF/FÍSICO
-   * IMPORTANTÍSSIMO: retorna sempre o MESMO SHAPE (com pdf_* sempre presentes)
-   * Assim o TS não cria union e some o erro "pdf_url does not exist".
-   */
   private normalizeFormatFields<T extends PdfFields>(dto: T): T & NormalizedPdfFields {
     const format: BookFormat = (dto.book_format ?? 'physical') as BookFormat;
 
     if (format === 'physical') {
-      // físico -> limpa pdf
       return {
         ...dto,
         book_format: 'physical',
@@ -139,7 +131,6 @@ export class BooksService {
       } as T & NormalizedPdfFields;
     }
 
-    // pdf -> exige url e garante defaults de meta
     const pdfUrl = String(dto.pdf_url ?? '').trim();
     if (!pdfUrl) {
       throw new InternalServerErrorException('pdf_url é obrigatório quando book_format="pdf".');
@@ -157,7 +148,6 @@ export class BooksService {
 
   async createBook(createBookDto: CreateBooksDTO): Promise<Book> {
     const bookId = `book-${Date.now()}`;
-
     const normalized = this.normalizeFormatFields(createBookDto);
 
     const newBook = new this.bookModel({
@@ -167,7 +157,13 @@ export class BooksService {
       updatedAt: new Date().toISOString(),
     });
 
-    return newBook.save();
+    const savedBook = await newBook.save();
+
+    if (savedBook.owner_id) {
+      await this.gamificationService.rebuildUserStats(savedBook.owner_id);
+    }
+
+    return savedBook;
   }
 
   async getBooksByOwnerId(owner_id: string): Promise<Book[]> {
@@ -181,7 +177,6 @@ export class BooksService {
   }
 
   async updateBook(id: string, updateBookDto: UpdateBookDto): Promise<Book> {
-    // Se o update contém book_format OU qualquer pdf_* aplicamos as regras
     const hasFormatTouch = Object.prototype.hasOwnProperty.call(updateBookDto, 'book_format');
     const hasPdfTouch =
       Object.prototype.hasOwnProperty.call(updateBookDto, 'pdf_url') ||
@@ -195,7 +190,6 @@ export class BooksService {
       const current = await this.bookModel.findById(id).exec();
       if (!current) throw new NotFoundException(`Livro com ID ${id} não encontrado`);
 
-      // merge do doc atual + update (para validar regras corretamente)
       const merged = {
         ...current.toObject(),
         ...updateBookDto,
@@ -203,7 +197,6 @@ export class BooksService {
 
       const normalized = this.normalizeFormatFields(merged);
 
-      // aplica somente os campos de formato/pdf (e o que veio no update)
       payload = {
         ...updateBookDto,
         book_format: normalized.book_format,
@@ -214,8 +207,12 @@ export class BooksService {
       };
     }
 
-    const updatedBook = await this.bookModel.findByIdAndUpdate(id, payload, { new: true });
+    const updatedBook = await this.bookModel.findByIdAndUpdate(id, payload, { new: true }).exec();
     if (!updatedBook) throw new NotFoundException(`Livro com ID ${id} não encontrado`);
+
+    if (updatedBook.owner_id) {
+      await this.gamificationService.rebuildUserStats(updatedBook.owner_id);
+    }
 
     return updatedBook;
   }
@@ -252,8 +249,17 @@ export class BooksService {
   }
 
   async deleteBook(id: string): Promise<Book> {
+    const book = await this.bookModel.findById(id).exec();
+    if (!book) throw new NotFoundException(`Livro com ID ${id} não encontrado`);
+
+    const ownerId = book.owner_id;
     const deletedBook = await this.bookModel.findByIdAndDelete(id).exec();
     if (!deletedBook) throw new NotFoundException(`Livro com ID ${id} não encontrado`);
+
+    if (ownerId) {
+      await this.gamificationService.rebuildUserStats(ownerId);
+    }
+
     return deletedBook;
   }
 }

@@ -5,8 +5,6 @@ import { Model, Types } from 'mongoose';
 import { NotificationDocument } from './schemas/notifications.schema';
 import { CreateNotificationDto } from './dto/CreateNotificationDto';
 import { ConnectionsService } from '../connections/connections.service';
-
-// ✅ PUSH
 import { PushTokensService } from '../push/push.service';
 import { FcmService } from '../push/fcm.service';
 
@@ -16,12 +14,16 @@ type RichNotification = {
   created_at: Date;
   user_id: any;
   messageType: string;
+  message?: string;
+  challenge_id?: string | null;
 
   senderName?: string | null;
   senderPhotoUrl?: string | null;
 
   bookTitle?: string | null;
   bookCoverUrl?: string | null;
+
+  challengeTitle?: string | null;
 };
 
 @Injectable()
@@ -33,17 +35,22 @@ export class NotificationsService {
     private readonly notificationModel: Model<NotificationDocument>,
 
     private readonly connectionsService: ConnectionsService,
-
     private readonly pushTokens: PushTokensService,
     private readonly fcm: FcmService,
-  ) { }
+  ) {}
 
   private buildPushText(
     messageType: string,
-    ctx: { senderName?: string; bookTitle?: string },
+    ctx: {
+      senderName?: string;
+      bookTitle?: string;
+      challengeTitle?: string;
+      customMessage?: string;
+    },
   ) {
     const sender = ctx.senderName || 'Alguém';
     const book = ctx.bookTitle ? `"${ctx.bookTitle}"` : 'um livro';
+    const challenge = ctx.challengeTitle ? `"${ctx.challengeTitle}"` : 'um desafio';
 
     switch (messageType) {
       case 'newFollower':
@@ -62,8 +69,29 @@ export class NotificationsService {
       case 'returnReminder':
         return { title: 'Lembrete de devolução', body: `Hora de devolver ${book} ⏰` };
 
+      case 'challengeInvite':
+        return {
+          title: 'Novo convite de desafio',
+          body: ctx.customMessage || `${sender} convidou você para participar de ${challenge}`,
+        };
+
+      case 'challengeInviteAccepted':
+        return {
+          title: 'Convite aceito',
+          body: ctx.customMessage || `${sender} aceitou participar de ${challenge}`,
+        };
+
+      case 'challengeInviteDeclined':
+        return {
+          title: 'Convite recusado',
+          body: ctx.customMessage || `${sender} recusou participar de ${challenge}`,
+        };
+
       default:
-        return { title: 'Bibliotech', body: 'Você tem uma nova notificação' };
+        return {
+          title: 'Bibliotech',
+          body: ctx.customMessage || 'Você tem uma nova notificação',
+        };
     }
   }
 
@@ -75,17 +103,17 @@ export class NotificationsService {
       {
         $addFields: {
           user_id: { $toObjectId: '$user_id' },
-
-          // ✅ evita erro quando book_id é null/''/undefined
           book_id: {
             $cond: [
-              {
-                $and: [
-                  { $ne: ['$book_id', null] },
-                  { $ne: ['$book_id', ''] },
-                ],
-              },
+              { $and: [{ $ne: ['$book_id', null] }, { $ne: ['$book_id', ''] }] },
               { $toObjectId: '$book_id' },
+              null,
+            ],
+          },
+          challenge_id_obj: {
+            $cond: [
+              { $and: [{ $ne: ['$challenge_id', null] }, { $ne: ['$challenge_id', ''] }] },
+              { $toObjectId: '$challenge_id' },
               null,
             ],
           },
@@ -107,8 +135,17 @@ export class NotificationsService {
           as: 'book_info',
         },
       },
+      {
+        $lookup: {
+          from: 'readingchallenges',
+          localField: 'challenge_id_obj',
+          foreignField: '_id',
+          as: 'challenge_info',
+        },
+      },
       { $unwind: { path: '$user_info', preserveNullAndEmptyArrays: true } },
       { $unwind: { path: '$book_info', preserveNullAndEmptyArrays: true } },
+      { $unwind: { path: '$challenge_info', preserveNullAndEmptyArrays: true } },
       {
         $project: {
           _id: 1,
@@ -116,12 +153,16 @@ export class NotificationsService {
           created_at: 1,
           user_id: 1,
           messageType: 1,
+          message: 1,
+          challenge_id: 1,
 
           senderName: { $ifNull: ['$user_info.nome_completo', null] },
           senderPhotoUrl: { $ifNull: ['$user_info.foto_perfil', null] },
 
           bookTitle: { $ifNull: ['$book_info.title', null] },
           bookCoverUrl: { $ifNull: ['$book_info.image_url', null] },
+
+          challengeTitle: { $ifNull: ['$challenge_info.title', null] },
         },
       },
     ]);
@@ -130,13 +171,22 @@ export class NotificationsService {
   }
 
   async create(createNotificationDto: CreateNotificationDto): Promise<NotificationDocument> {
-    const { recipient_id, user_id, messageType, book_id } = createNotificationDto;
+    const {
+      recipient_id,
+      user_id,
+      messageType,
+      book_id = null,
+      challenge_id = null,
+      message = '',
+      status = 'unread',
+      read_at = null,
+    } = createNotificationDto;
 
-    // 1) evita duplicar
     const existing = await this.notificationModel.findOne({
       recipient_id,
       messageType,
       book_id,
+      challenge_id,
       user_id,
     });
 
@@ -144,19 +194,29 @@ export class NotificationsService {
       this.logger.warn(
         `[CREATE] DUPLICADA -> update sem push. id=${existing._id} recipient=${recipient_id} type=${messageType}`,
       );
-      Object.assign(existing, createNotificationDto);
+      existing.message = message;
+      existing.status = status;
+      existing.read_at = read_at;
       return existing.save();
     }
 
-    // 2) salva
     this.logger.log(
-      `[CREATE] recipient=${recipient_id} from=${user_id} type=${messageType} book=${book_id ?? '-'}`,
+      `[CREATE] recipient=${recipient_id} from=${user_id} type=${messageType} challenge=${challenge_id ?? '-'} book=${book_id ?? '-'}`,
     );
 
-    const saved = await new this.notificationModel(createNotificationDto).save();
+    const saved = await new this.notificationModel({
+      recipient_id,
+      user_id,
+      book_id,
+      challenge_id,
+      messageType,
+      message,
+      status,
+      read_at,
+    }).save();
+
     this.logger.log(`[CREATE] NOVA salva id=${saved._id}`);
 
-    // 3) push (DATA-ONLY)
     try {
       if (String(recipient_id) === 'allFriends') {
         this.logger.log('[PUSH] SKIP recipient=allFriends');
@@ -164,8 +224,6 @@ export class NotificationsService {
       }
 
       const rawTokens = await this.pushTokens.getTokensByUser(String(recipient_id));
-
-      // ✅ normaliza (string[] esperado)
       const tokens = (rawTokens || []).filter(Boolean);
 
       this.logger.log(`[PUSH] tokens encontrados=${tokens.length} recipient=${recipient_id}`);
@@ -176,30 +234,28 @@ export class NotificationsService {
       const txt = this.buildPushText(messageType, {
         senderName: rich?.senderName ?? undefined,
         bookTitle: rich?.bookTitle ?? undefined,
+        challengeTitle: rich?.challengeTitle ?? undefined,
+        customMessage: message || undefined,
       });
 
-      // ✅ DATA-ONLY: title/body também vão no data (Notifee vai ler daqui)
       const data: Record<string, string> = {
-        // texto base
         title: String(txt.title),
         body: String(txt.body),
 
-        // ids
         notificationId: String(saved._id),
         messageType: String(messageType),
         recipient_id: String(recipient_id),
         user_id: String(user_id),
         book_id: book_id ? String(book_id) : '',
+        challenge_id: challenge_id ? String(challenge_id) : '',
 
-        // imagens
         senderPhotoUrl: String(rich?.senderPhotoUrl ?? ''),
         bookCoverUrl: String(rich?.bookCoverUrl ?? ''),
+        challengeTitle: String(rich?.challengeTitle ?? ''),
 
-        // navegação
-        screen: 'Chat',
+        screen: 'Notifications',
       };
 
-      // ✅ aqui resolve o erro TS: agora envia title/body no topo
       const result = await this.fcm.sendToTokens({
         tokens,
         title: txt.title,
@@ -220,10 +276,8 @@ export class NotificationsService {
     return saved;
   }
 
-  // ====== BUSCAS ======
-
   async findAll(recipient_id: string): Promise<NotificationDocument[]> {
-    return this.notificationModel.find({ recipient_id }).exec();
+    return this.notificationModel.find({ recipient_id }).sort({ created_at: -1 }).exec();
   }
 
   async findNotificationsWithUserAndBook(userId: string): Promise<any[]> {
@@ -240,6 +294,13 @@ export class NotificationsService {
             $cond: [
               { $and: [{ $ne: ['$book_id', null] }, { $ne: ['$book_id', ''] }] },
               { $toObjectId: '$book_id' },
+              null,
+            ],
+          },
+          challenge_id_obj: {
+            $cond: [
+              { $and: [{ $ne: ['$challenge_id', null] }, { $ne: ['$challenge_id', ''] }] },
+              { $toObjectId: '$challenge_id' },
               null,
             ],
           },
@@ -261,8 +322,17 @@ export class NotificationsService {
           as: 'book_info',
         },
       },
+      {
+        $lookup: {
+          from: 'readingchallenges',
+          localField: 'challenge_id_obj',
+          foreignField: '_id',
+          as: 'challenge_info',
+        },
+      },
       { $unwind: { path: '$user_info', preserveNullAndEmptyArrays: true } },
       { $unwind: { path: '$book_info', preserveNullAndEmptyArrays: true } },
+      { $unwind: { path: '$challenge_info', preserveNullAndEmptyArrays: true } },
       {
         $project: {
           _id: 1,
@@ -270,13 +340,22 @@ export class NotificationsService {
           created_at: 1,
           user_id: 1,
           messageType: 1,
+          message: 1,
+          challenge_id: 1,
+          status: 1,
+          read_at: 1,
+
           sender_image_url: { $ifNull: ['$user_info.foto_perfil', null] },
           nome_completo: { $ifNull: ['$user_info.nome_completo', null] },
           foto_perfil: { $ifNull: ['$user_info.foto_perfil', null] },
+
           titleBook: { $ifNull: ['$book_info.title', null] },
           imageBook: { $ifNull: ['$book_info.image_url', null] },
+
+          titleChallenge: { $ifNull: ['$challenge_info.title', null] },
         },
       },
+      { $sort: { created_at: -1 } },
     ]);
   }
 
@@ -311,6 +390,13 @@ export class NotificationsService {
               null,
             ],
           },
+          challenge_id_obj: {
+            $cond: [
+              { $and: [{ $ne: ['$challenge_id', null] }, { $ne: ['$challenge_id', ''] }] },
+              { $toObjectId: '$challenge_id' },
+              null,
+            ],
+          },
         },
       },
       {
@@ -329,31 +415,40 @@ export class NotificationsService {
           as: 'book_info',
         },
       },
+      {
+        $lookup: {
+          from: 'readingchallenges',
+          localField: 'challenge_id_obj',
+          foreignField: '_id',
+          as: 'challenge_info',
+        },
+      },
       { $unwind: '$user_info' },
       { $unwind: { path: '$book_info', preserveNullAndEmptyArrays: true } },
+      { $unwind: { path: '$challenge_info', preserveNullAndEmptyArrays: true } },
       {
         $project: {
           recipient_id: 1,
           book_id: 1,
+          challenge_id: 1,
           created_at: 1,
           user_id: 1,
           messageType: 1,
-          image_url: 1,
+          message: 1,
           nome_completo: '$user_info.nome_completo',
           foto_perfil: '$user_info.foto_perfil',
           titleBook: { $ifNull: ['$book_info.title', null] },
           imageBook: { $ifNull: ['$book_info.image_url', null] },
+          titleChallenge: { $ifNull: ['$challenge_info.title', null] },
           status: 1,
-          message: 1,
           read_at: 1,
         },
       },
+      { $sort: { created_at: -1 } },
     ]);
 
     return notifications;
   }
-
-  // ====== DELETE / READ ======
 
   async deleteNotification(followerId: string, followingId: string): Promise<void> {
     await this.notificationModel.deleteMany({

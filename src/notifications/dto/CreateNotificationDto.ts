@@ -1,7 +1,31 @@
+import { IsIn, IsOptional, IsString } from 'class-validator';
+
 export class CreateNotificationDto {
+  @IsString()
   recipient_id!: string;
+
+  @IsString()
   user_id!: string;
-  book_id?: string;
-  messageType!: string; // Campo obrigatório, marque com !
-  created_at?: Date;
+
+  @IsOptional()
+  @IsString()
+  book_id?: string | null;
+
+  @IsOptional()
+  @IsString()
+  challenge_id?: string | null;
+
+  @IsString()
+  messageType!: string;
+
+  @IsOptional()
+  @IsString()
+  message?: string;
+
+  @IsOptional()
+  @IsIn(['unread', 'read'])
+  status?: 'unread' | 'read';
+
+  @IsOptional()
+  read_at?: Date | null;
 }

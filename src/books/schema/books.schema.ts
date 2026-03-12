@@ -62,7 +62,21 @@ export class Book {
   @Prop({ default: undefined })
   api_ratings_count?: number;
 
-  // ====== ✅ NOVOS CAMPOS ======
+  // ====== leitura / progresso ======
+
+  @Prop({ type: Date, default: null })
+  readingStartDate?: Date | null;
+
+  @Prop({ type: Date, default: null })
+  readingEndDate?: Date | null;
+
+  @Prop({ default: '', trim: true, maxlength: 2000 })
+  readingComment?: string;
+
+  @Prop({ default: '', trim: true, maxlength: 5000 })
+  review?: string;
+
+  // ====== ✅ formato / pdf ======
 
   @Prop({ enum: ['physical', 'pdf'], default: 'physical', index: true })
   book_format?: BookFormat;

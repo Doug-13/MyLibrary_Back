@@ -5,10 +5,12 @@ import { NotificationDocument } from './schemas/notifications.schema';
 
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) { }
+  constructor(private readonly notificationsService: NotificationsService) {}
 
   @Post()
-  async create(@Body() createNotificationDto: CreateNotificationDto): Promise<NotificationDocument> {
+  async create(
+    @Body() createNotificationDto: CreateNotificationDto,
+  ): Promise<NotificationDocument> {
     return this.notificationsService.create(createNotificationDto);
   }
 
@@ -29,33 +31,33 @@ export class NotificationsController {
 
   @Get(':userId/all-friends-notifications')
   async findAllFriendsNotifications(@Param('userId') userId: string) {
-    // Busca amigos mútuos
     const mutualFriends = await this.notificationsService.getMutualFriendIdsWithDate(userId);
     const friendIds = mutualFriends.map(friend => friend.friendId);
 
-    // Busca notificações relevantes (diretas e de 'allFriends')
     const allNotifications = await this.notificationsService.findNotificationsWithUserAndBook(userId);
 
-    // Filtra notificações de "allFriends" para incluir apenas as enviadas por amigos
     const filteredNotifications = allNotifications.filter(notification =>
-      notification.recipient_id !== 'allFriends' || friendIds.includes(String(notification.user_id))
+      notification.recipient_id !== 'allFriends' || friendIds.includes(String(notification.user_id)),
     );
 
-    // Mapeia os dados para o formato esperado
     return filteredNotifications.map(notification => ({
       _id: notification._id,
       recipient_id: notification.recipient_id,
       created_at: notification.created_at,
       user_id: notification.user_id,
       messageType: notification.messageType,
+      message: notification.message,
+      challenge_id: notification.challenge_id,
       sender_image_url: notification.sender_image_url,
       nome_completo: notification.nome_completo,
       foto_perfil: notification.foto_perfil,
       titleBook: notification.titleBook,
       imageBook: notification.imageBook,
+      titleChallenge: notification.titleChallenge,
+      status: notification.status,
+      read_at: notification.read_at,
     }));
   }
-
 
   @Delete(':followerId/:followingId')
   async deleteNotification(

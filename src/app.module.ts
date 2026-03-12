@@ -8,6 +8,11 @@ import { LoansModule } from './loans/loans.module';
 import { ConnectionsModule } from './connections/connections.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { RecommendationsModule } from './recommendations/recommendations.module';
+import { GamificationModule } from './gamification/gamification.module';
+import { ReadingProgressModule } from './reading-progress/reading-progress.module';
+import { ChallengesModule } from './challenges/challenges.module';
+import { CommunitiesModule } from './communities/communities.module';
+import { BadgesModule } from './badges/badges.module';
 
 dotenv.config();
 
@@ -20,6 +25,11 @@ dotenv.config();
     ConnectionsModule,
     NotificationsModule,
     RecommendationsModule,
+    GamificationModule,
+    ReadingProgressModule,
+    ChallengesModule,
+    CommunitiesModule,
+    BadgesModule,
   ],
 })
 export class AppModule {}

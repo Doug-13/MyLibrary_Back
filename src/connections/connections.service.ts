@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, forwardRef, Inject } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Connections } from './schema/connections.schema';
 import { Users } from '../user/schema/users.schema';
 import { NotificationDocument } from '../notifications/schemas/notifications.schema';
+import { GamificationService } from '../gamification/gamification.service';
 
 @Injectable()
 export class ConnectionsService {
@@ -11,15 +12,20 @@ export class ConnectionsService {
     @InjectModel(Connections.name) private connectionsModel: Model<Connections>,
     @InjectModel(Users.name) private userModel: Model<Users>,
     @InjectModel('Notification') private notificationModel: Model<NotificationDocument>,
-  ) { }
+    @Inject(forwardRef(() => GamificationService))
+    private readonly gamificationService: GamificationService,
+  ) {}
 
   async createConnection(follower: string, following: string): Promise<Connections> {
     const connection = new this.connectionsModel({ follower, following });
-    return connection.save();
+    const savedConnection = await connection.save();
+
+    await this.gamificationService.rebuildUserStats(follower);
+
+    return savedConnection;
   }
 
   async getFollowers(userId: string): Promise<Connections[]> {
-    // Popula follower; pode retornar follower null se referência inexistente
     return this.connectionsModel.find({ following: userId }).populate('follower').exec();
   }
 
@@ -61,7 +67,6 @@ export class ConnectionsService {
     const followingConnections = await this.connectionsModel.find({ follower: userId }).exec();
     const followerConnections = await this.connectionsModel.find({ following: userId }).exec();
 
-    // Cria mapa de following: key = followingId (string) -> connectionDate
     const followingMap = new Map<string, Date | undefined>(
       followingConnections
         .map(conn => {
@@ -98,25 +103,21 @@ export class ConnectionsService {
       isMutual: boolean;
     }
   }>> {
-    // 1) Quem ME SEGUE
     const followers = await this.connectionsModel
       .find({ following: userId })
       .populate('follower', '_id nome_completo foto_perfil visibilidade_biblioteca')
       .lean();
 
-    // 2) Quem EU SIGO
     const following = await this.connectionsModel
       .find({ follower: userId })
       .populate('following', '_id nome_completo foto_perfil visibilidade_biblioteca')
       .lean();
 
-    // Filtra conexões onde populate resultou em null (referência apagada no banco)
     const validFollowers = (followers as any[]).filter(c => {
       if (!c.follower) {
         console.warn(`ConnectionscvcvcService: connection ${c._id} has null follower (following=${userId})`);
         return false;
       }
-      // c.follower pode ser objeto populado (com _id) ou ObjectId string
       const id = (c.follower as any)._id ? (c.follower as any)._id : c.follower;
       return !!id;
     });
@@ -130,7 +131,6 @@ export class ConnectionsService {
       return !!id;
     });
 
-    // Cria sets com segurança
     const followersSet = new Set<string>(
       validFollowers.map(c => {
         const u = c.follower as any;
@@ -174,7 +174,6 @@ export class ConnectionsService {
       map.set(id, next);
     };
 
-    // 3) Adiciona seguidores (eles -> eu)
     for (const conn of validFollowers) {
       const u = conn.follower as any;
       const id = u._id ? u._id.toString() : u.toString();
@@ -184,7 +183,6 @@ export class ConnectionsService {
       });
     }
 
-    // 4) Adiciona seguidos (eu -> eles)
     for (const conn of validFollowing) {
       const u = conn.following as any;
       const id = u._id ? u._id.toString() : u.toString();
@@ -194,7 +192,6 @@ export class ConnectionsService {
       });
     }
 
-    // 5) Resultado ordenado por nome (pt-BR)
     return Array.from(map.values()).sort((a, b) =>
       (a.user.nome_completo || '').localeCompare(b.user.nome_completo || '', 'pt-BR')
     );
@@ -202,12 +199,9 @@ export class ConnectionsService {
 
   async deleteConnection(follower: string, following: string): Promise<void> {
     await this.connectionsModel.deleteOne({ follower, following }).exec();
+    await this.gamificationService.rebuildUserStats(follower);
   }
 
-  /**
-   * Opcional: remove conexões órfãs (onde follower ou following é null).
-   * Use com cautela e backup antes de executar em produção.
-   */
   async cleanupOrphanConnections(): Promise<{ deletedCount: number }> {
     const res = await this.connectionsModel.deleteMany({ $or: [{ follower: null }, { following: null }] }).exec();
     console.warn(`ConnectionsService: cleaned orphan connections, deletedCount=${res.deletedCount}`);
