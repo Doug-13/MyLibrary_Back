@@ -24,6 +24,10 @@ export class ChallengePost {
   @Prop({ required: true })
   content!: string;
 
+  // Campo adicionado: armazena o valor de progresso para posts do tipo 'progress'
+  @Prop({ type: Number, default: null })
+  progressValue?: number | null;
+
   @Prop({ type: Object })
   metadata?: Record<string, any>;
 }

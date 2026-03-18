@@ -32,7 +32,7 @@ import { JoinCommunityDto } from './dto/join-community.dto';
 import { ReviewJoinRequestDto } from './dto/review-join-request.dto';
 import { CreateCommunityPostDto } from './dto/create-community-post.dto';
 import { UpdateCommunityMemberRoleDto } from './dto/update-community-member-role.dto';
-
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class CommunitiesService {
@@ -45,6 +45,7 @@ export class CommunitiesService {
     private readonly communityJoinRequestModel: Model<CommunityJoinRequestDocument>,
     @InjectModel(CommunityPost.name)
     private readonly communityPostModel: Model<CommunityPostDocument>,
+    private readonly notificationsService: NotificationsService, // 👈
   ) { }
 
   async create(createCommunityDto: CreateCommunityDto, userId: string) {
@@ -86,7 +87,7 @@ export class CommunitiesService {
     return community;
   }
 
-  async findAll(search?: string, category?: string, page = 1, limit = 20) {
+  async findAll(search?: string, category?: string, page = 1, limit = 20, currentUserId?: string) {
     const safePage = Math.max(Number(page || 1), 1);
     const safeLimit = Math.min(Math.max(Number(limit || 20), 1), 50);
     const skip = (safePage - 1) * safeLimit;
@@ -96,13 +97,8 @@ export class CommunitiesService {
       visibility: CommunityVisibility.PUBLIC,
     };
 
-    if (category) {
-      filter.category = category;
-    }
-
-    if (search) {
-      filter.$text = { $search: search };
-    }
+    if (category) filter.category = category;
+    if (search) filter.$text = { $search: search };
 
     const [data, total] = await Promise.all([
       this.communityModel
@@ -114,8 +110,28 @@ export class CommunitiesService {
       this.communityModel.countDocuments(filter),
     ]);
 
+    // 👇 Popular membership para cada comunidade
+    let enriched = data;
+    if (currentUserId) {
+      const communityIds = data.map(c => c._id);
+      const memberships = await this.communityMemberModel.find({
+        communityId: { $in: communityIds },
+        userId: new Types.ObjectId(currentUserId),
+        status: CommunityMemberStatus.ACTIVE,
+      }).lean();
+
+      const membershipMap = new Map(
+        memberships.map(m => [String(m.communityId), m]),
+      );
+
+      enriched = data.map(c => ({
+        ...c,
+        membership: membershipMap.get(String(c._id)) || null,
+      }));
+    }
+
     return {
-      data,
+      data: enriched,
       meta: {
         total,
         page: safePage,
@@ -201,10 +217,7 @@ export class CommunitiesService {
         { $inc: { memberCount: 1 } },
       );
 
-      return {
-        mode: 'joined',
-        member,
-      };
+      return { mode: 'joined', member };
     }
 
     const existingRequest = await this.communityJoinRequestModel.findOne({
@@ -224,10 +237,7 @@ export class CommunitiesService {
       status: JoinRequestStatus.PENDING,
     });
 
-    return {
-      mode: 'request_sent',
-      request,
-    };
+    return { mode: 'request_sent', request };
   }
 
   async leave(communityId: string, userId: string | null) {
@@ -283,10 +293,6 @@ export class CommunitiesService {
       this.communityMemberModel.countDocuments(filter),
     ]);
 
-    console.log('communityId recebido:', communityId);
-    console.log('filter usado:', filter);
-    console.log('members encontrados:', JSON.stringify(data, null, 2));
-
     return {
       data,
       meta: {
@@ -331,8 +337,49 @@ export class CommunitiesService {
       throw new ForbiddenException('Apenas o criador pode promover moderadores');
     }
 
+    const previousRole = member.role;
     member.role = updateCommunityMemberRoleDto.role;
     await member.save();
+
+    // 👇 Notificação ao ser promovido a moderador
+    if (
+      previousRole !== CommunityMemberRole.MODERATOR &&
+      updateCommunityMemberRoleDto.role === CommunityMemberRole.MODERATOR
+    ) {
+      try {
+        const community = await this.communityModel.findById(communityId).lean();
+        await this.notificationsService.create({
+          recipient_id: String(targetUserId),
+          user_id: String(userId),
+          messageType: 'communityModerator',
+          message: `Você foi promovido a moderador da comunidade${community?.name ? ` "${community.name}"` : ''}.`,
+          status: 'unread',
+          read_at: null,
+        });
+      } catch (e) {
+        // não bloqueia o fluxo principal
+      }
+    }
+
+    // 👇 Notificação ao ter moderação removida
+    if (
+      previousRole === CommunityMemberRole.MODERATOR &&
+      updateCommunityMemberRoleDto.role === CommunityMemberRole.MEMBER
+    ) {
+      try {
+        const community = await this.communityModel.findById(communityId).lean();
+        await this.notificationsService.create({
+          recipient_id: String(targetUserId),
+          user_id: String(userId),
+          messageType: 'communityModeratorRemoved',
+          message: `Você não é mais moderador da comunidade${community?.name ? ` "${community.name}"` : ''}.`,
+          status: 'unread',
+          read_at: null,
+        });
+      } catch (e) {
+        // não bloqueia o fluxo principal
+      }
+    }
 
     return member;
   }
@@ -480,10 +527,7 @@ export class CommunitiesService {
         .populate('authorId', 'name username profileImage')
         .populate('bookId', 'title authors coverImage')
         .lean(),
-      this.communityPostModel.countDocuments({
-        communityId,
-        isActive: true,
-      }),
+      this.communityPostModel.countDocuments({ communityId, isActive: true }),
     ]);
 
     return {

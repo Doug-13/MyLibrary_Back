@@ -16,6 +16,7 @@ import {
 } from './schemas/challenge-post.schema';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { Users, UserSchema } from '../user/schema/users.schema';
+import { BookSchema, Book } from 'src/books/schema/books.schema';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { Users, UserSchema } from '../user/schema/users.schema';
       { name: ChallengeParticipant.name, schema: ChallengeParticipantSchema },
       { name: ChallengePost.name, schema: ChallengePostSchema },
       { name: Users.name, schema: UserSchema },
+      { name: Book.name, schema: BookSchema },
     ]),
     forwardRef(() => NotificationsModule),
   ],

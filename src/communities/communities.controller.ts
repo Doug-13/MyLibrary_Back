@@ -34,13 +34,18 @@ export class CommunitiesController {
     @Query('category') category?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('userId') userId?: string, // 👈
   ) {
-    return this.communitiesService.findAll(search, category, page, limit);
+    return this.communitiesService.findAll(search, category, page, limit, userId);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string, @Req() req: any) {
-    const userId = req.user?.id || req.user?._id || null;
+  findOne(
+    @Param('id') id: string,
+    @Req() req: any,
+    @Query('userId') queryUserId?: string, // 👈
+  ) {
+    const userId = req.user?.id || req.user?._id || queryUserId || null;
     return this.communitiesService.findOne(id, userId);
   }
 
@@ -70,8 +75,9 @@ export class CommunitiesController {
     @Param('id') id: string,
     @Body() joinCommunityDto: JoinCommunityDto,
     @Req() req: any,
+    @Body('userId') bodyUserId?: string,  // 👈
   ) {
-    const userId = req.user?.id || req.user?._id;
+    const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.join(id, userId, joinCommunityDto);
   }
 
@@ -96,8 +102,9 @@ export class CommunitiesController {
     @Param('targetUserId') targetUserId: string,
     @Body() updateCommunityMemberRoleDto: UpdateCommunityMemberRoleDto,
     @Req() req: any,
+    @Body('userId') bodyUserId?: string,
   ) {
-    const userId = req.user?.id || req.user?._id;
+    const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.updateMemberRole(
       id,
       targetUserId,

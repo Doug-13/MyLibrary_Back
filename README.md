@@ -17,6 +17,9 @@ $ npm run start:dev
 
 # production mode
 $ npm run start:prod
+
+# recompilar o código
+$ npm run build
 ```
 
 ## Run tests
