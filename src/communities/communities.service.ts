@@ -1,3 +1,17 @@
+// communities.service.ts
+// Notificações de comunidade integradas ao NotificationsService existente.
+//
+// messageTypes usados:
+//   communityJoined        → dono recebe quando alguém entra (open)
+//   communityJoinRequest   → dono recebe quando alguém solicita entrada (closed/private)
+//   communityJoinApproved  → solicitante recebe quando aprovado
+//   communityJoinRejected  → solicitante recebe quando rejeitado
+//   communityPost          → membros recebem quando há novo post
+//   communityInvite        → usuário recebe convite para entrar
+//   communityModerator     → já existia — promovido a moderador
+//   communityModeratorRemoved → já existia — moderação removida
+//   communityMemberRemoved → membro recebe ao ser removido
+
 import {
   BadRequestException,
   ForbiddenException,
@@ -45,23 +59,57 @@ export class CommunitiesService {
     private readonly communityJoinRequestModel: Model<CommunityJoinRequestDocument>,
     @InjectModel(CommunityPost.name)
     private readonly communityPostModel: Model<CommunityPostDocument>,
-    private readonly notificationsService: NotificationsService, // 👈
-  ) { }
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
+  // ─── Helper: dispara notificação sem bloquear o fluxo ────────────────────
+  private async notify(payload: {
+    recipient_id: string;
+    user_id: string;
+    messageType: string;
+    message: string;
+    challenge_id?: string; // reutilizamos challenge_id para communityId
+  }) {
+    try {
+      await this.notificationsService.create({
+        recipient_id: payload.recipient_id,
+        user_id:      payload.user_id,
+        messageType:  payload.messageType,
+        message:      payload.message,
+        challenge_id: payload.challenge_id ?? null,
+        status:       'unread',
+        read_at:      null,
+      });
+    } catch {
+      // nunca bloqueia o fluxo principal
+    }
+  }
+
+  // ─── Helper: busca todos membros ativos de uma comunidade ────────────────
+  private async getActiveMembers(communityId: string): Promise<string[]> {
+    const members = await this.communityMemberModel
+      .find({
+        communityId: new Types.ObjectId(communityId),
+        status: CommunityMemberStatus.ACTIVE,
+      })
+      .lean();
+    return members.map(m => String(m.userId));
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // CRIAR COMUNIDADE
+  // ─────────────────────────────────────────────────────────────────────────
   async create(createCommunityDto: CreateCommunityDto, userId: string) {
     if (!userId) {
       throw new BadRequestException('ownerId não informado.');
     }
 
     const baseSlug = slugify(createCommunityDto.name, {
-      lower: true,
-      strict: true,
-      trim: true,
+      lower: true, strict: true, trim: true,
     });
 
     let slug = baseSlug;
     let counter = 1;
-
     while (await this.communityModel.exists({ slug })) {
       slug = `${baseSlug}-${counter++}`;
     }
@@ -70,35 +118,40 @@ export class CommunitiesService {
       ...createCommunityDto,
       slug,
       visibility: createCommunityDto.visibility ?? CommunityVisibility.PUBLIC,
-      ownerId: new Types.ObjectId(userId),
+      ownerId:    new Types.ObjectId(userId),
       memberCount: 1,
-      postCount: 0,
-      isActive: true,
+      postCount:   0,
+      isActive:    true,
     });
 
     await this.communityMemberModel.create({
       communityId: community._id,
-      userId: new Types.ObjectId(userId),
-      role: CommunityMemberRole.OWNER,
-      status: CommunityMemberStatus.ACTIVE,
-      joinedAt: new Date(),
+      userId:      new Types.ObjectId(userId),
+      role:        CommunityMemberRole.OWNER,
+      status:      CommunityMemberStatus.ACTIVE,
+      joinedAt:    new Date(),
     });
 
     return community;
   }
 
-  async findAll(search?: string, category?: string, page = 1, limit = 20, currentUserId?: string) {
-    const safePage = Math.max(Number(page || 1), 1);
+  // ─────────────────────────────────────────────────────────────────────────
+  // LISTAR COMUNIDADES
+  // ─────────────────────────────────────────────────────────────────────────
+  async findAll(
+    search?: string,
+    category?: string,
+    page = 1,
+    limit = 20,
+    currentUserId?: string,
+  ) {
+    const safePage  = Math.max(Number(page  || 1),  1);
     const safeLimit = Math.min(Math.max(Number(limit || 20), 1), 50);
-    const skip = (safePage - 1) * safeLimit;
+    const skip      = (safePage - 1) * safeLimit;
 
-    const filter: any = {
-      isActive: true,
-      visibility: CommunityVisibility.PUBLIC,
-    };
-
+    const filter: any = { isActive: true, visibility: CommunityVisibility.PUBLIC };
     if (category) filter.category = category;
-    if (search) filter.$text = { $search: search };
+    if (search)   filter.$text    = { $search: search };
 
     const [data, total] = await Promise.all([
       this.communityModel
@@ -110,20 +163,16 @@ export class CommunitiesService {
       this.communityModel.countDocuments(filter),
     ]);
 
-    // 👇 Popular membership para cada comunidade
     let enriched = data;
     if (currentUserId) {
       const communityIds = data.map(c => c._id);
-      const memberships = await this.communityMemberModel.find({
+      const memberships  = await this.communityMemberModel.find({
         communityId: { $in: communityIds },
-        userId: new Types.ObjectId(currentUserId),
-        status: CommunityMemberStatus.ACTIVE,
+        userId:      new Types.ObjectId(currentUserId),
+        status:      CommunityMemberStatus.ACTIVE,
       }).lean();
 
-      const membershipMap = new Map(
-        memberships.map(m => [String(m.communityId), m]),
-      );
-
+      const membershipMap = new Map(memberships.map(m => [String(m.communityId), m]));
       enriched = data.map(c => ({
         ...c,
         membership: membershipMap.get(String(c._id)) || null,
@@ -132,42 +181,37 @@ export class CommunitiesService {
 
     return {
       data: enriched,
-      meta: {
-        total,
-        page: safePage,
-        limit: safeLimit,
-        totalPages: Math.ceil(total / safeLimit),
-      },
+      meta: { total, page: safePage, limit: safeLimit, totalPages: Math.ceil(total / safeLimit) },
     };
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // DETALHE
+  // ─────────────────────────────────────────────────────────────────────────
   async findOne(id: string, currentUserId?: string | null) {
-    const community = await this.communityModel.findOne({ _id: id, isActive: true }).lean();
+    const community = await this.communityModel
+      .findOne({ _id: id, isActive: true })
+      .lean();
 
-    if (!community) {
-      throw new NotFoundException('Comunidade não encontrada');
-    }
+    if (!community) throw new NotFoundException('Comunidade não encontrada');
 
     let membership = null;
-
     if (currentUserId) {
       membership = await this.communityMemberModel.findOne({
         communityId: community._id,
-        userId: new Types.ObjectId(currentUserId),
-        status: CommunityMemberStatus.ACTIVE,
+        userId:      new Types.ObjectId(currentUserId),
+        status:      CommunityMemberStatus.ACTIVE,
       });
     }
 
-    return {
-      ...community,
-      membership,
-    };
+    return { ...community, membership };
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // EDITAR
+  // ─────────────────────────────────────────────────────────────────────────
   async update(id: string, updateCommunityDto: UpdateCommunityDto, userId: string | null) {
-    if (userId) {
-      await this.ensureManager(id, userId);
-    }
+    if (userId) await this.ensureManager(id, userId);
 
     const updated = await this.communityModel.findByIdAndUpdate(
       id,
@@ -175,41 +219,37 @@ export class CommunitiesService {
       { new: true },
     );
 
-    if (!updated) {
-      throw new NotFoundException('Comunidade não encontrada');
-    }
-
+    if (!updated) throw new NotFoundException('Comunidade não encontrada');
     return updated;
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // ENTRAR NA COMUNIDADE
+  // Notificações:
+  //   → communityJoined      (open)  : dono recebe aviso de novo membro
+  //   → communityJoinRequest (closed): dono recebe aviso de solicitação
+  // ─────────────────────────────────────────────────────────────────────────
   async join(communityId: string, userId: string | null, joinCommunityDto: JoinCommunityDto) {
     const community = await this.communityModel.findOne({ _id: communityId, isActive: true });
-
-    if (!community) {
-      throw new NotFoundException('Comunidade não encontrada');
-    }
-
-    if (!userId) {
-      throw new BadRequestException('userId é obrigatório para entrar em uma comunidade');
-    }
+    if (!community) throw new NotFoundException('Comunidade não encontrada');
+    if (!userId)    throw new BadRequestException('userId é obrigatório para entrar em uma comunidade');
 
     const existingMember = await this.communityMemberModel.findOne({
       communityId: community._id,
-      userId: new Types.ObjectId(userId),
-      status: CommunityMemberStatus.ACTIVE,
+      userId:      new Types.ObjectId(userId),
+      status:      CommunityMemberStatus.ACTIVE,
     });
+    if (existingMember) throw new BadRequestException('Você já participa desta comunidade');
 
-    if (existingMember) {
-      throw new BadRequestException('Você já participa desta comunidade');
-    }
+    const ownerId = String(community.ownerId);
 
     if (community.type === CommunityType.OPEN) {
       const member = await this.communityMemberModel.create({
         communityId: community._id,
-        userId: new Types.ObjectId(userId),
-        role: CommunityMemberRole.MEMBER,
-        status: CommunityMemberStatus.ACTIVE,
-        joinedAt: new Date(),
+        userId:      new Types.ObjectId(userId),
+        role:        CommunityMemberRole.MEMBER,
+        status:      CommunityMemberStatus.ACTIVE,
+        joinedAt:    new Date(),
       });
 
       await this.communityModel.updateOne(
@@ -217,44 +257,60 @@ export class CommunitiesService {
         { $inc: { memberCount: 1 } },
       );
 
+      // ✅ Notifica o dono: novo membro entrou
+      if (ownerId !== userId) {
+        await this.notify({
+          recipient_id: ownerId,
+          user_id:      userId,
+          messageType:  'communityJoined',
+          message:      `Um novo membro entrou na comunidade "${community.name}".`,
+          challenge_id: String(community._id),
+        });
+      }
+
       return { mode: 'joined', member };
     }
 
     const existingRequest = await this.communityJoinRequestModel.findOne({
       communityId: community._id,
-      userId: new Types.ObjectId(userId),
-      status: JoinRequestStatus.PENDING,
+      userId:      new Types.ObjectId(userId),
+      status:      JoinRequestStatus.PENDING,
     });
-
-    if (existingRequest) {
-      throw new BadRequestException('Já existe uma solicitação pendente');
-    }
+    if (existingRequest) throw new BadRequestException('Já existe uma solicitação pendente');
 
     const request = await this.communityJoinRequestModel.create({
       communityId: community._id,
-      userId: new Types.ObjectId(userId),
-      answers: joinCommunityDto.answers ?? [],
-      status: JoinRequestStatus.PENDING,
+      userId:      new Types.ObjectId(userId),
+      answers:     joinCommunityDto.answers ?? [],
+      status:      JoinRequestStatus.PENDING,
     });
+
+    // ✅ Notifica o dono: nova solicitação de entrada
+    if (ownerId !== userId) {
+      await this.notify({
+        recipient_id: ownerId,
+        user_id:      userId,
+        messageType:  'communityJoinRequest',
+        message:      `Alguém solicitou entrada na comunidade "${community.name}".`,
+        challenge_id: String(community._id),
+      });
+    }
 
     return { mode: 'request_sent', request };
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // SAIR
+  // ─────────────────────────────────────────────────────────────────────────
   async leave(communityId: string, userId: string | null) {
-    if (!userId) {
-      throw new BadRequestException('userId é obrigatório para sair de uma comunidade');
-    }
+    if (!userId) throw new BadRequestException('userId é obrigatório para sair de uma comunidade');
 
     const member = await this.communityMemberModel.findOne({
       communityId: new Types.ObjectId(communityId),
-      userId: new Types.ObjectId(userId),
-      status: CommunityMemberStatus.ACTIVE,
+      userId:      new Types.ObjectId(userId),
+      status:      CommunityMemberStatus.ACTIVE,
     });
-
-    if (!member) {
-      throw new NotFoundException('Você não participa desta comunidade');
-    }
-
+    if (!member) throw new NotFoundException('Você não participa desta comunidade');
     if (member.role === CommunityMemberRole.OWNER) {
       throw new BadRequestException('O criador não pode sair da comunidade sem transferi-la');
     }
@@ -270,16 +326,17 @@ export class CommunitiesService {
     return { message: 'Saiu da comunidade com sucesso' };
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // LISTAR MEMBROS
+  // ─────────────────────────────────────────────────────────────────────────
   async listMembers(communityId: string, page = 1, limit = 30) {
-    const safePage = Math.max(Number(page || 1), 1);
+    const safePage  = Math.max(Number(page  || 1),   1);
     const safeLimit = Math.min(Math.max(Number(limit || 30), 1), 100);
-    const skip = (safePage - 1) * safeLimit;
-
-    const communityObjectId = new Types.ObjectId(communityId);
+    const skip      = (safePage - 1) * safeLimit;
 
     const filter = {
-      communityId: communityObjectId,
-      status: CommunityMemberStatus.ACTIVE,
+      communityId: new Types.ObjectId(communityId),
+      status:      CommunityMemberStatus.ACTIVE,
     };
 
     const [data, total] = await Promise.all([
@@ -296,40 +353,36 @@ export class CommunitiesService {
     return {
       data,
       meta: {
-        total,
-        page: safePage,
-        limit: safeLimit,
+        total, page: safePage, limit: safeLimit,
         totalPages: total === 0 ? 0 : Math.ceil(total / safeLimit),
       },
     };
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // ALTERAR PAPEL DE MEMBRO
+  // Notificações: communityModerator / communityModeratorRemoved (já existiam)
+  // ─────────────────────────────────────────────────────────────────────────
   async updateMemberRole(
     communityId: string,
     targetUserId: string,
     updateCommunityMemberRoleDto: UpdateCommunityMemberRoleDto,
     userId: string | null,
   ) {
-    if (!userId) {
-      throw new BadRequestException('userId é obrigatório para atualizar papel de membro');
-    }
+    if (!userId) throw new BadRequestException('userId é obrigatório');
 
     const actor = await this.ensureManager(communityId, userId);
 
     const member = await this.communityMemberModel.findOne({
       communityId: new Types.ObjectId(communityId),
-      userId: new Types.ObjectId(targetUserId),
-      status: CommunityMemberStatus.ACTIVE,
+      userId:      new Types.ObjectId(targetUserId),
+      status:      CommunityMemberStatus.ACTIVE,
     });
 
-    if (!member) {
-      throw new NotFoundException('Membro não encontrado');
-    }
-
+    if (!member) throw new NotFoundException('Membro não encontrado');
     if (member.role === CommunityMemberRole.OWNER) {
       throw new BadRequestException('Não é possível alterar o papel do criador');
     }
-
     if (
       actor.role !== CommunityMemberRole.OWNER &&
       updateCommunityMemberRoleDto.role === CommunityMemberRole.MODERATOR
@@ -341,66 +394,54 @@ export class CommunitiesService {
     member.role = updateCommunityMemberRoleDto.role;
     await member.save();
 
-    // 👇 Notificação ao ser promovido a moderador
+    const community = await this.communityModel.findById(communityId).lean();
+    const communityName = community?.name ?? '';
+
     if (
       previousRole !== CommunityMemberRole.MODERATOR &&
       updateCommunityMemberRoleDto.role === CommunityMemberRole.MODERATOR
     ) {
-      try {
-        const community = await this.communityModel.findById(communityId).lean();
-        await this.notificationsService.create({
-          recipient_id: String(targetUserId),
-          user_id: String(userId),
-          messageType: 'communityModerator',
-          message: `Você foi promovido a moderador da comunidade${community?.name ? ` "${community.name}"` : ''}.`,
-          status: 'unread',
-          read_at: null,
-        });
-      } catch (e) {
-        // não bloqueia o fluxo principal
-      }
+      await this.notify({
+        recipient_id: String(targetUserId),
+        user_id:      String(userId),
+        messageType:  'communityModerator',
+        message:      `Você foi promovido a moderador da comunidade "${communityName}".`,
+        challenge_id: communityId,
+      });
     }
 
-    // 👇 Notificação ao ter moderação removida
     if (
       previousRole === CommunityMemberRole.MODERATOR &&
       updateCommunityMemberRoleDto.role === CommunityMemberRole.MEMBER
     ) {
-      try {
-        const community = await this.communityModel.findById(communityId).lean();
-        await this.notificationsService.create({
-          recipient_id: String(targetUserId),
-          user_id: String(userId),
-          messageType: 'communityModeratorRemoved',
-          message: `Você não é mais moderador da comunidade${community?.name ? ` "${community.name}"` : ''}.`,
-          status: 'unread',
-          read_at: null,
-        });
-      } catch (e) {
-        // não bloqueia o fluxo principal
-      }
+      await this.notify({
+        recipient_id: String(targetUserId),
+        user_id:      String(userId),
+        messageType:  'communityModeratorRemoved',
+        message:      `Você não é mais moderador da comunidade "${communityName}".`,
+        challenge_id: communityId,
+      });
     }
 
     return member;
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // REMOVER MEMBRO
+  // Notificação: communityMemberRemoved → membro removido recebe aviso
+  // ─────────────────────────────────────────────────────────────────────────
   async removeMember(communityId: string, targetUserId: string, userId: string | null) {
-    if (!userId) {
-      throw new BadRequestException('userId é obrigatório para remover membro');
-    }
+    if (!userId) throw new BadRequestException('userId é obrigatório');
 
     await this.ensureManager(communityId, userId);
 
     const member = await this.communityMemberModel.findOne({
       communityId: new Types.ObjectId(communityId),
-      userId: new Types.ObjectId(targetUserId),
-      status: CommunityMemberStatus.ACTIVE,
+      userId:      new Types.ObjectId(targetUserId),
+      status:      CommunityMemberStatus.ACTIVE,
     });
 
-    if (!member) {
-      throw new NotFoundException('Membro não encontrado');
-    }
-
+    if (!member) throw new NotFoundException('Membro não encontrado');
     if (member.role === CommunityMemberRole.OWNER) {
       throw new BadRequestException('Não é possível remover o criador');
     }
@@ -413,32 +454,47 @@ export class CommunitiesService {
       { $inc: { memberCount: -1 } },
     );
 
+    // ✅ Notifica o membro removido
+    const community = await this.communityModel.findById(communityId).lean();
+    await this.notify({
+      recipient_id: String(targetUserId),
+      user_id:      String(userId),
+      messageType:  'communityMemberRemoved',
+      message:      `Você foi removido da comunidade "${community?.name ?? ''}".`,
+      challenge_id: communityId,
+    });
+
     return { message: 'Membro removido com sucesso' };
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // LISTAR SOLICITAÇÕES PENDENTES
+  // ─────────────────────────────────────────────────────────────────────────
   async listPendingRequests(communityId: string, userId: string | null) {
-    if (!userId) {
-      throw new BadRequestException('userId é obrigatório para listar solicitações pendentes');
-    }
+    if (!userId) throw new BadRequestException('userId é obrigatório');
 
     await this.ensureManager(communityId, userId);
 
     return this.communityJoinRequestModel
       .find({ communityId, status: JoinRequestStatus.PENDING })
       .sort({ createdAt: -1 })
-      .populate('userId', 'name username profileImage')
+      .populate('userId', 'nome_completo username foto_perfil')
       .lean();
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // REVISAR SOLICITAÇÃO
+  // Notificação:
+  //   → communityJoinApproved : solicitante aprovado recebe aviso
+  //   → communityJoinRejected : solicitante rejeitado recebe aviso
+  // ─────────────────────────────────────────────────────────────────────────
   async reviewJoinRequest(
     communityId: string,
     requestId: string,
     reviewJoinRequestDto: ReviewJoinRequestDto,
     userId: string | null,
   ) {
-    if (!userId) {
-      throw new BadRequestException('userId é obrigatório para revisar solicitação');
-    }
+    if (!userId) throw new BadRequestException('userId é obrigatório');
 
     await this.ensureManager(communityId, userId);
 
@@ -451,55 +507,75 @@ export class CommunitiesService {
     }
 
     const request = await this.communityJoinRequestModel.findOne({
-      _id: requestId,
+      _id:         requestId,
       communityId: new Types.ObjectId(communityId),
-      status: JoinRequestStatus.PENDING,
+      status:      JoinRequestStatus.PENDING,
     });
 
-    if (!request) {
-      throw new NotFoundException('Solicitação pendente não encontrada');
-    }
+    if (!request) throw new NotFoundException('Solicitação pendente não encontrada');
 
-    request.status = reviewJoinRequestDto.status;
+    request.status     = reviewJoinRequestDto.status;
     request.reviewedBy = new Types.ObjectId(userId);
     request.reviewedAt = new Date();
     await request.save();
 
+    const community = await this.communityModel.findById(communityId).lean();
+
     if (reviewJoinRequestDto.status === JoinRequestStatus.APPROVED) {
       await this.communityMemberModel.create({
         communityId: request.communityId,
-        userId: request.userId,
-        role: CommunityMemberRole.MEMBER,
-        status: CommunityMemberStatus.ACTIVE,
-        joinedAt: new Date(),
+        userId:      request.userId,
+        role:        CommunityMemberRole.MEMBER,
+        status:      CommunityMemberStatus.ACTIVE,
+        joinedAt:    new Date(),
       });
 
       await this.communityModel.updateOne(
         { _id: request.communityId },
         { $inc: { memberCount: 1 } },
       );
+
+      // ✅ Notifica solicitante: aprovado
+      await this.notify({
+        recipient_id: String(request.userId),
+        user_id:      String(userId),
+        messageType:  'communityJoinApproved',
+        message:      `Sua solicitação para entrar em "${community?.name ?? 'Comunidade'}" foi aprovada! Bem-vindo(a)!`,
+        challenge_id: communityId,
+      });
+    } else {
+      // ✅ Notifica solicitante: rejeitado
+      await this.notify({
+        recipient_id: String(request.userId),
+        user_id:      String(userId),
+        messageType:  'communityJoinRejected',
+        message:      `Sua solicitação para entrar em "${community?.name ?? 'Comunidade'}" não foi aprovada.`,
+        challenge_id: communityId,
+      });
     }
 
     return request;
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // CRIAR POST
+  // Notificação: communityPost → todos os membros ativos (exceto o autor)
+  // ─────────────────────────────────────────────────────────────────────────
   async createPost(
     communityId: string,
     createCommunityPostDto: CreateCommunityPostDto,
     userId: string | null,
   ) {
-    if (!userId) {
-      throw new BadRequestException('userId é obrigatório para criar post');
-    }
+    if (!userId) throw new BadRequestException('userId é obrigatório para criar post');
 
     await this.ensureActiveMember(communityId, userId);
 
     const post = await this.communityPostModel.create({
       communityId: new Types.ObjectId(communityId),
-      authorId: new Types.ObjectId(userId),
-      type: createCommunityPostDto.type,
-      content: createCommunityPostDto.content,
-      bookId: createCommunityPostDto.bookId
+      authorId:    new Types.ObjectId(userId),
+      type:        createCommunityPostDto.type,
+      content:     createCommunityPostDto.content,
+      bookId:      createCommunityPostDto.bookId
         ? new Types.ObjectId(createCommunityPostDto.bookId)
         : undefined,
       isActive: true,
@@ -510,13 +586,33 @@ export class CommunitiesService {
       { $inc: { postCount: 1 } },
     );
 
+    // ✅ Notifica todos os membros ativos (exceto o autor)
+    const community   = await this.communityModel.findById(communityId).lean();
+    const memberIds   = await this.getActiveMembers(communityId);
+    const recipients  = memberIds.filter(id => id !== String(userId));
+
+    const notifyAll = recipients.map(recipientId =>
+      this.notify({
+        recipient_id: recipientId,
+        user_id:      String(userId),
+        messageType:  'communityPost',
+        message:      `Novo post na comunidade "${community?.name ?? 'Comunidade'}".`,
+        challenge_id: communityId,
+      }),
+    );
+
+    await Promise.allSettled(notifyAll);
+
     return post;
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // LISTAR POSTS
+  // ─────────────────────────────────────────────────────────────────────────
   async listPosts(communityId: string, page = 1, limit = 20) {
-    const safePage = Math.max(Number(page || 1), 1);
+    const safePage  = Math.max(Number(page  || 1),   1);
     const safeLimit = Math.min(Math.max(Number(limit || 20), 1), 100);
-    const skip = (safePage - 1) * safeLimit;
+    const skip      = (safePage - 1) * safeLimit;
 
     const [data, total] = await Promise.all([
       this.communityPostModel
@@ -532,29 +628,22 @@ export class CommunitiesService {
 
     return {
       data,
-      meta: {
-        total,
-        page: safePage,
-        limit: safeLimit,
-        totalPages: Math.ceil(total / safeLimit),
-      },
+      meta: { total, page: safePage, limit: safeLimit, totalPages: Math.ceil(total / safeLimit) },
     };
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // EXCLUIR COMUNIDADE
+  // ─────────────────────────────────────────────────────────────────────────
   async remove(communityId: string, userId: string | null) {
-    if (!userId) {
-      throw new BadRequestException('userId é obrigatório para excluir a comunidade');
-    }
+    if (!userId) throw new BadRequestException('userId é obrigatório');
 
     const community = await this.communityModel.findOne({
-      _id: new Types.ObjectId(communityId),
+      _id:      new Types.ObjectId(communityId),
       isActive: true,
     });
 
-    if (!community) {
-      throw new NotFoundException('Comunidade não encontrada');
-    }
-
+    if (!community) throw new NotFoundException('Comunidade não encontrada');
     if (community.ownerId.toString() !== userId.toString()) {
       throw new ForbiddenException('Apenas o criador pode excluir a comunidade');
     }
@@ -580,22 +669,21 @@ export class CommunitiesService {
     return { message: 'Comunidade excluída com sucesso' };
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // REMOVER POST
+  // ─────────────────────────────────────────────────────────────────────────
   async removePost(communityId: string, postId: string, userId: string | null) {
-    if (!userId) {
-      throw new BadRequestException('userId é obrigatório para remover post');
-    }
+    if (!userId) throw new BadRequestException('userId é obrigatório');
 
     await this.ensureManager(communityId, userId);
 
     const post = await this.communityPostModel.findOne({
-      _id: postId,
+      _id:         postId,
       communityId: new Types.ObjectId(communityId),
-      isActive: true,
+      isActive:    true,
     });
 
-    if (!post) {
-      throw new NotFoundException('Post não encontrado');
-    }
+    if (!post) throw new NotFoundException('Post não encontrado');
 
     post.isActive = false;
     await post.save();
@@ -608,16 +696,54 @@ export class CommunitiesService {
     return { message: 'Post removido com sucesso' };
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // CONVIDAR USUÁRIO
+  // Notificação: communityInvite → usuário convidado recebe aviso
+  // ─────────────────────────────────────────────────────────────────────────
+  async invite(communityId: string, inviterId: string, targetUserId: string) {
+    if (!inviterId || !targetUserId) {
+      throw new BadRequestException('inviterId e targetUserId são obrigatórios');
+    }
+
+    const community = await this.communityModel.findOne({ _id: communityId, isActive: true });
+    if (!community) throw new NotFoundException('Comunidade não encontrada');
+
+    // Verifica se o convidador é membro
+    await this.ensureActiveMember(communityId, inviterId);
+
+    // Verifica se o alvo já é membro
+    const alreadyMember = await this.communityMemberModel.findOne({
+      communityId: new Types.ObjectId(communityId),
+      userId:      new Types.ObjectId(targetUserId),
+      status:      CommunityMemberStatus.ACTIVE,
+    });
+    if (alreadyMember) {
+      throw new BadRequestException('Usuário já é membro desta comunidade');
+    }
+
+    // ✅ Envia notificação de convite
+    await this.notify({
+      recipient_id: String(targetUserId),
+      user_id:      String(inviterId),
+      messageType:  'communityInvite',
+      message:      `Você foi convidado para participar da comunidade "${community.name}".`,
+      challenge_id: communityId,
+    });
+
+    return { message: 'Convite enviado com sucesso' };
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // HELPERS PRIVADOS
+  // ─────────────────────────────────────────────────────────────────────────
   private async ensureManager(communityId: string, userId: string) {
     const member = await this.communityMemberModel.findOne({
       communityId: new Types.ObjectId(communityId),
-      userId: new Types.ObjectId(userId),
-      status: CommunityMemberStatus.ACTIVE,
+      userId:      new Types.ObjectId(userId),
+      status:      CommunityMemberStatus.ACTIVE,
     });
 
-    if (!member) {
-      throw new ForbiddenException('Você não é membro desta comunidade');
-    }
+    if (!member) throw new ForbiddenException('Você não é membro desta comunidade');
 
     if (![CommunityMemberRole.OWNER, CommunityMemberRole.MODERATOR].includes(member.role)) {
       throw new ForbiddenException('Sem permissão para esta ação');
@@ -629,13 +755,11 @@ export class CommunitiesService {
   private async ensureActiveMember(communityId: string, userId: string) {
     const member = await this.communityMemberModel.findOne({
       communityId: new Types.ObjectId(communityId),
-      userId: new Types.ObjectId(userId),
-      status: CommunityMemberStatus.ACTIVE,
+      userId:      new Types.ObjectId(userId),
+      status:      CommunityMemberStatus.ACTIVE,
     });
 
-    if (!member) {
-      throw new ForbiddenException('Você precisa participar da comunidade');
-    }
+    if (!member) throw new ForbiddenException('Você precisa participar da comunidade');
 
     return member;
   }

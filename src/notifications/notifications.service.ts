@@ -50,10 +50,16 @@ export class NotificationsService {
       'challengeInvite',
       'challengeInviteAccepted',
       'challengeInviteDeclined',
-      'communityInvite',        // 👈 deduplica: evita reenviar convite para a mesma comunidade
-      'communityModerator',     // 👈 deduplica: promoção é um estado, não um evento repetível
+      'communityInvite',
+      'communityModerator',
       'communityModeratorRemoved',
+      // challengePost NÃO entra aqui — é tratado separadamente via upsert
     ].includes(messageType);
+  }
+
+  // ─── Tipos que são eventos repetíveis (não deduplicam, mas usam upsert p/ evitar E11000) ──
+  private shouldUpsert(messageType: string) {
+    return ['challengePost'].includes(messageType);
   }
 
   // ─── Texto do push por tipo ───────────────────────────────────────────────
@@ -67,8 +73,8 @@ export class NotificationsService {
       customMessage?: string;
     },
   ) {
-    const sender    = ctx.senderName    || 'Alguém';
-    const book      = ctx.bookTitle     ? `"${ctx.bookTitle}"`      : 'um livro';
+    const sender    = ctx.senderName     || 'Alguém';
+    const book      = ctx.bookTitle      ? `"${ctx.bookTitle}"`      : 'um livro';
     const challenge = ctx.challengeTitle ? `"${ctx.challengeTitle}"` : 'um desafio';
     const community = ctx.communityName  ? `"${ctx.communityName}"` : 'uma comunidade';
 
@@ -192,7 +198,6 @@ export class NotificationsService {
           as: 'challenge_info',
         },
       },
-      // 👇 Join com communities usando o mesmo campo challenge_id
       {
         $lookup: {
           from: 'communities',
@@ -222,9 +227,7 @@ export class NotificationsService {
           bookCoverUrl: { $ifNull: ['$book_info.image_url', null] },
 
           challengeTitle: { $ifNull: ['$challenge_info.title', null] },
-
-          // 👇 Nome da comunidade (quando challenge_id aponta para uma community)
-          communityName: { $ifNull: ['$community_info.name', null] },
+          communityName:  { $ifNull: ['$community_info.name',  null] },
         },
       },
     ]);
@@ -250,83 +253,41 @@ export class NotificationsService {
     ].includes(messageType);
   }
 
-  // ─── Criação de notificação ───────────────────────────────────────────────
-  async create(createNotificationDto: CreateNotificationDto): Promise<NotificationDocument> {
-    const {
-      recipient_id,
-      user_id,
-      messageType,
-      book_id      = null,
-      challenge_id = null,
-      message      = '',
-      status       = 'unread',
-      read_at      = null,
-    } = createNotificationDto;
-
-    // ── Deduplicação ──────────────────────────────────────────────────────────
-    if (this.shouldDeduplicate(messageType)) {
-      const existing = await this.notificationModel.findOne({
-        recipient_id,
-        messageType,
-        book_id,
-        challenge_id,
-        user_id,
-      });
-
-      if (existing) {
-        this.logger.warn(
-          `[CREATE] DUPLICADA -> update sem push. id=${existing._id} recipient=${recipient_id} type=${messageType}`,
-        );
-        existing.message = message;
-        existing.status  = status;
-        existing.read_at = read_at;
-        return existing.save();
-      }
-    }
-
-    this.logger.log(
-      `[CREATE] recipient=${recipient_id} from=${user_id} type=${messageType} challenge=${challenge_id ?? '-'} book=${book_id ?? '-'}`,
-    );
-
-    const saved = await new this.notificationModel({
-      recipient_id,
-      user_id,
-      book_id,
-      challenge_id,
-      messageType,
-      message,
-      status,
-      read_at,
-    }).save();
-
-    this.logger.log(`[CREATE] NOVA salva id=${saved._id}`);
-
-    // ── Push notification ─────────────────────────────────────────────────────
+  // ─── Envio de push (extraído para reutilização) ───────────────────────────
+  private async sendPush(
+    saved: NotificationDocument,
+    messageType: string,
+    recipient_id: string,
+    user_id: string,
+    book_id: string | null,
+    challenge_id: string | null,
+    message: string,
+  ): Promise<void> {
     try {
       if (String(recipient_id) === 'allFriends') {
         this.logger.log('[PUSH] SKIP recipient=allFriends');
-        return saved;
+        return;
       }
 
       const rawTokens = await this.pushTokens.getTokensByUser(String(recipient_id));
       const tokens    = (rawTokens || []).filter(Boolean);
 
       this.logger.log(`[PUSH] tokens encontrados=${tokens.length} recipient=${recipient_id}`);
-      if (!tokens.length) return saved;
+      if (!tokens.length) return;
 
       const rich = await this.getRichNotificationById(String(saved._id));
 
       const txt = this.buildPushText(messageType, {
-        senderName:    rich?.senderName    ?? undefined,
-        bookTitle:     rich?.bookTitle     ?? undefined,
-        challengeTitle:rich?.challengeTitle ?? undefined,
-        communityName: rich?.communityName  ?? undefined,
-        customMessage: message             || undefined,
+        senderName:     rich?.senderName     ?? undefined,
+        bookTitle:      rich?.bookTitle      ?? undefined,
+        challengeTitle: rich?.challengeTitle ?? undefined,
+        communityName:  rich?.communityName  ?? undefined,
+        customMessage:  message              || undefined,
       });
 
       // ── Determina tela de destino ao tocar na notificação ──────────────────
-      let screen     = 'Notifications';
-      let screenId   = '';
+      let screen   = 'Notifications';
+      let screenId = '';
 
       if (this.isCommunityType(messageType) && challenge_id) {
         screen   = 'CommunityDetail';
@@ -347,16 +308,14 @@ export class NotificationsService {
         book_id:        book_id      ? String(book_id)      : '',
         challenge_id:   challenge_id ? String(challenge_id) : '',
 
-        senderPhotoUrl: String(rich?.senderPhotoUrl  ?? ''),
-        bookCoverUrl:   String(rich?.bookCoverUrl     ?? ''),
-        challengeTitle: String(rich?.challengeTitle   ?? ''),
-        communityName:  String(rich?.communityName    ?? ''),
+        senderPhotoUrl: String(rich?.senderPhotoUrl ?? ''),
+        bookCoverUrl:   String(rich?.bookCoverUrl    ?? ''),
+        challengeTitle: String(rich?.challengeTitle  ?? ''),
+        communityName:  String(rich?.communityName   ?? ''),
 
-        // Navegação ao tocar
         screen,
         screenId,
 
-        // Mantém retrocompatibilidade com o campo antigo
         challengeId: this.isChallengeType(messageType) && challenge_id
           ? String(challenge_id)
           : '',
@@ -381,6 +340,96 @@ export class NotificationsService {
     } catch (e: any) {
       this.logger.error(`[PUSH] Erro ao enviar push: ${e?.message || e}`, e?.stack);
     }
+  }
+
+  // ─── Criação de notificação ───────────────────────────────────────────────
+  async create(createNotificationDto: CreateNotificationDto): Promise<NotificationDocument> {
+    const {
+      recipient_id,
+      user_id,
+      messageType,
+      book_id      = null,
+      challenge_id = null,
+      message      = '',
+      status       = 'unread',
+      read_at      = null,
+    } = createNotificationDto;
+
+    // ── Deduplicação simples (sem push) ───────────────────────────────────────
+    if (this.shouldDeduplicate(messageType)) {
+      const existing = await this.notificationModel.findOne({
+        recipient_id,
+        messageType,
+        book_id,
+        challenge_id,
+        user_id,
+      });
+
+      if (existing) {
+        this.logger.warn(
+          `[CREATE] DUPLICADA -> update sem push. id=${existing._id} recipient=${recipient_id} type=${messageType}`,
+        );
+        existing.message = message;
+        existing.status  = status;
+        existing.read_at = read_at;
+        return existing.save();
+      }
+    }
+
+    // ── Upsert com push (eventos repetíveis como challengePost) ───────────────
+    // Evita E11000 ao reutilizar o documento existente, mas sempre envia push
+    // pois cada post é um evento novo que o usuário deve ser notificado.
+    if (this.shouldUpsert(messageType)) {
+      this.logger.log(
+        `[CREATE] UPSERT recipient=${recipient_id} from=${user_id} type=${messageType} challenge=${challenge_id ?? '-'}`,
+      );
+
+      const upserted = await this.notificationModel.findOneAndUpdate(
+        {
+          recipient_id,
+          user_id,
+          book_id:      book_id      ?? null,
+          challenge_id: challenge_id ?? null,
+          messageType,
+        },
+        {
+          $set: {
+            message,
+            status:     'unread',
+            read_at:    null,
+            created_at: new Date(), // renova o timestamp para aparecer como nova
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+
+      this.logger.log(`[CREATE] UPSERT salvo id=${upserted._id}`);
+
+      // Envia push mesmo sendo upsert — é um evento novo
+      await this.sendPush(upserted, messageType, recipient_id, user_id, book_id, challenge_id, message);
+
+      return upserted;
+    }
+
+    // ── Inserção normal ───────────────────────────────────────────────────────
+    this.logger.log(
+      `[CREATE] recipient=${recipient_id} from=${user_id} type=${messageType} challenge=${challenge_id ?? '-'} book=${book_id ?? '-'}`,
+    );
+
+    const saved = await new this.notificationModel({
+      recipient_id,
+      user_id,
+      book_id,
+      challenge_id,
+      messageType,
+      message,
+      status,
+      read_at,
+    }).save();
+
+    this.logger.log(`[CREATE] NOVA salva id=${saved._id}`);
+
+    await this.sendPush(saved, messageType, recipient_id, user_id, book_id, challenge_id, message);
 
     return saved;
   }
@@ -445,9 +494,7 @@ export class NotificationsService {
           imageBook:  { $ifNull: ['$book_info.image_url', null] },
 
           titleChallenge: { $ifNull: ['$challenge_info.title', null] },
-
-          // 👇 Nome da comunidade exposto para o frontend
-          titleCommunity: { $ifNull: ['$community_info.name', null] },
+          titleCommunity: { $ifNull: ['$community_info.name',  null] },
         },
       },
       { $sort: { created_at: -1 } },

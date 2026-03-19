@@ -52,5 +52,5 @@ export class CreateCommunityDto {
   joinQuestions?: string[];
 
   @IsMongoId()
-  ownerId!: string;
+  ownerId?: string;
 }

@@ -61,8 +61,8 @@ export class ChallengesService {
     if (challenges.length === 0) return [];
 
     const challengeIds = challenges.map((c) => c._id);
-    const creatorIds   = [...new Set(challenges.map((c) => String(c.creatorId)))];
-    const bookIds      = [
+    const creatorIds = [...new Set(challenges.map((c) => String(c.creatorId)))];
+    const bookIds = [
       ...new Set(
         challenges
           .filter((c) => c.type === 'group_reading' && c.bookId)
@@ -79,14 +79,14 @@ export class ChallengesService {
 
       bookIds.length > 0
         ? this.bookModel
-            .find({ _id: { $in: bookIds.map((id) => new Types.ObjectId(id)) } })
-            .select('_id title author image_url')
-            .lean()
+          .find({ _id: { $in: bookIds.map((id) => new Types.ObjectId(id)) } })
+          .select('_id title author image_url')
+          .lean()
         : Promise.resolve([]),
 
       this.participantModel
         .find({
-          challengeId:  { $in: challengeIds },
+          challengeId: { $in: challengeIds },
           inviteStatus: InviteStatus.ACCEPTED,
         })
         .select('challengeId userId progressValue')
@@ -100,9 +100,9 @@ export class ChallengesService {
     const participantUsers =
       participantUserIds.length > 0
         ? await this.userModel
-            .find({ _id: { $in: participantUserIds.map((id) => new Types.ObjectId(id)) } })
-            .select('_id nome_completo username foto_perfil foto_url')
-            .lean()
+          .find({ _id: { $in: participantUserIds.map((id) => new Types.ObjectId(id)) } })
+          .select('_id nome_completo username foto_perfil foto_url')
+          .lean()
         : [];
 
     // Maps de lookup O(1)
@@ -110,8 +110,8 @@ export class ChallengesService {
       (creators as any[]).map((u) => [
         String(u._id),
         {
-          name:  u.nome_completo || u.username || 'Alguém',
-          photo: u.foto_perfil   || u.foto_url  || null,
+          name: u.nome_completo || u.username || 'Alguém',
+          photo: u.foto_perfil || u.foto_url || null,
         },
       ]),
     );
@@ -120,9 +120,9 @@ export class ChallengesService {
       (books as any[]).map((b) => [
         String(b._id),
         {
-          bookTitle:  b.title     ?? null,
-          bookAuthor: b.author    ?? null,
-          bookCover:  b.image_url ?? null,
+          bookTitle: b.title ?? null,
+          bookAuthor: b.author ?? null,
+          bookCover: b.image_url ?? null,
         },
       ]),
     );
@@ -131,8 +131,8 @@ export class ChallengesService {
       (participantUsers as any[]).map((u) => [
         String(u._id),
         {
-          name:  u.nome_completo || u.username || 'Usuário',
-          photo: u.foto_perfil   || u.foto_url  || null,
+          name: u.nome_completo || u.username || 'Usuário',
+          photo: u.foto_perfil || u.foto_url || null,
         },
       ]),
     );
@@ -144,9 +144,9 @@ export class ChallengesService {
       if (!participantsMap.has(key)) participantsMap.set(key, []);
       const ud = userMap.get(String(p.userId));
       participantsMap.get(key)!.push({
-        userId:        String(p.userId),
-        name:          ud?.name  ?? 'Usuário',
-        photo:         ud?.photo ?? null,
+        userId: String(p.userId),
+        name: ud?.name ?? 'Usuário',
+        photo: ud?.photo ?? null,
         progressValue: p.progressValue ?? 0,
       });
     }
@@ -169,9 +169,9 @@ export class ChallengesService {
 
       return {
         ...challenge,
-        challengeId:       String(challenge._id),
-        creatorName:       creator?.name  ?? 'Alguém',
-        creatorPhoto:      creator?.photo ?? null,
+        challengeId: String(challenge._id),
+        creatorName: creator?.name ?? 'Alguém',
+        creatorPhoto: creator?.photo ?? null,
         participants,
         participantsCount: allChallengeParticipants.length,
         ...bookData,
@@ -184,27 +184,27 @@ export class ChallengesService {
   async create(userId: string, dto: CreateChallengeDto) {
     const created = await this.challengeModel.create({
       ...dto,
-      creatorId:  new Types.ObjectId(userId),
+      creatorId: new Types.ObjectId(userId),
       visibility: 'private',
-      status:     ReadingChallengeStatus.ACTIVE,
-      bookId:     dto.bookId ? new Types.ObjectId(dto.bookId) : undefined,
-      startDate:  new Date(dto.startDate),
-      endDate:    new Date(dto.endDate),
+      status: ReadingChallengeStatus.ACTIVE,
+      bookId: dto.bookId ? new Types.ObjectId(dto.bookId) : undefined,
+      startDate: new Date(dto.startDate),
+      endDate: new Date(dto.endDate),
     });
 
     await this.participantModel.create({
-      challengeId:   created._id,
-      userId:        new Types.ObjectId(userId),
-      role:          'creator',
-      inviteStatus:  InviteStatus.ACCEPTED,
-      joinedAt:      new Date(),
+      challengeId: created._id,
+      userId: new Types.ObjectId(userId),
+      role: 'creator',
+      inviteStatus: InviteStatus.ACCEPTED,
+      joinedAt: new Date(),
       progressValue: 0,
     });
 
     await this.postModel.create({
       challengeId: created._id,
-      type:        ChallengePostType.SYSTEM,
-      content:     'Desafio criado com sucesso.',
+      type: ChallengePostType.SYSTEM,
+      content: 'Desafio criado com sucesso.',
     });
 
     return created;
@@ -215,7 +215,7 @@ export class ChallengesService {
    */
   async findAllMy(userId: string) {
     const memberships = await this.participantModel.find({
-      userId:       new Types.ObjectId(userId),
+      userId: new Types.ObjectId(userId),
       inviteStatus: InviteStatus.ACCEPTED,
     });
 
@@ -237,7 +237,7 @@ export class ChallengesService {
    */
   async findInvites(userId: string) {
     const memberships = await this.participantModel.find({
-      userId:       new Types.ObjectId(userId),
+      userId: new Types.ObjectId(userId),
       inviteStatus: InviteStatus.PENDING,
     });
 
@@ -287,38 +287,38 @@ export class ChallengesService {
       throw new ForbiddenException('Somente o criador pode convidar');
     }
 
-    const creator     = await this.userModel.findById(userId).lean();
+    const creator = await this.userModel.findById(userId).lean();
     const creatorName = creator?.nome_completo || 'Alguém';
 
     for (const invitedUserId of dto.userIds) {
       const exists = await this.participantModel.findOne({
         challengeId: new Types.ObjectId(challengeId),
-        userId:      new Types.ObjectId(invitedUserId),
+        userId: new Types.ObjectId(invitedUserId),
       });
 
       if (!exists) {
         await this.participantModel.create({
-          challengeId:   new Types.ObjectId(challengeId),
-          userId:        new Types.ObjectId(invitedUserId),
-          role:          'participant',
-          inviteStatus:  InviteStatus.PENDING,
+          challengeId: new Types.ObjectId(challengeId),
+          userId: new Types.ObjectId(invitedUserId),
+          role: 'participant',
+          inviteStatus: InviteStatus.PENDING,
           progressValue: 0,
         });
 
         await this.notificationsService.create({
           recipient_id: String(invitedUserId),
-          user_id:      String(userId),
+          user_id: String(userId),
           challenge_id: String(challenge._id),
-          messageType:  'challengeInvite',
-          message:      `${creatorName} convidou você para participar do desafio "${challenge.title}".`,
+          messageType: 'challengeInvite',
+          message: `${creatorName} convidou você para participar do desafio "${challenge.title}".`,
         });
       }
     }
 
     await this.postModel.create({
       challengeId: new Types.ObjectId(challengeId),
-      type:        ChallengePostType.SYSTEM,
-      content:     'Novos participantes foram convidados.',
+      type: ChallengePostType.SYSTEM,
+      content: 'Novos participantes foram convidados.',
     });
 
     return { success: true };
@@ -337,8 +337,8 @@ export class ChallengesService {
 
   async acceptInvite(challengeId: string, userId: string) {
     const participant = await this.participantModel.findOne({
-      challengeId:  new Types.ObjectId(challengeId),
-      userId:       new Types.ObjectId(userId),
+      challengeId: new Types.ObjectId(challengeId),
+      userId: new Types.ObjectId(userId),
       inviteStatus: InviteStatus.PENDING,
     });
 
@@ -347,26 +347,26 @@ export class ChallengesService {
     const challenge = await this.challengeModel.findById(challengeId).lean();
     if (!challenge) throw new NotFoundException('Desafio não encontrado');
 
-    const invitedUser     = await this.userModel.findById(userId).lean();
+    const invitedUser = await this.userModel.findById(userId).lean();
     const invitedUserName = invitedUser?.nome_completo || 'Usuário';
 
     participant.inviteStatus = InviteStatus.ACCEPTED;
-    participant.joinedAt     = new Date();
+    participant.joinedAt = new Date();
     await participant.save();
 
     await this.postModel.create({
       challengeId: new Types.ObjectId(challengeId),
-      userId:      new Types.ObjectId(userId),
-      type:        ChallengePostType.SYSTEM,
-      content:     'Entrou no desafio.',
+      userId: new Types.ObjectId(userId),
+      type: ChallengePostType.SYSTEM,
+      content: 'Entrou no desafio.',
     });
 
     await this.notificationsService.create({
       recipient_id: String(challenge.creatorId),
-      user_id:      String(userId),
+      user_id: String(userId),
       challenge_id: String(challenge._id),
-      messageType:  'challengeInviteAccepted',
-      message:      `${invitedUserName} aceitou participar do desafio "${challenge.title}".`,
+      messageType: 'challengeInviteAccepted',
+      message: `${invitedUserName} aceitou participar do desafio "${challenge.title}".`,
     });
 
     return { success: true };
@@ -374,8 +374,8 @@ export class ChallengesService {
 
   async declineInvite(challengeId: string, userId: string) {
     const participant = await this.participantModel.findOne({
-      challengeId:  new Types.ObjectId(challengeId),
-      userId:       new Types.ObjectId(userId),
+      challengeId: new Types.ObjectId(challengeId),
+      userId: new Types.ObjectId(userId),
       inviteStatus: InviteStatus.PENDING,
     });
 
@@ -384,7 +384,7 @@ export class ChallengesService {
     const challenge = await this.challengeModel.findById(challengeId).lean();
     if (!challenge) throw new NotFoundException('Desafio não encontrado');
 
-    const invitedUser     = await this.userModel.findById(userId).lean();
+    const invitedUser = await this.userModel.findById(userId).lean();
     const invitedUserName = invitedUser?.nome_completo || 'Usuário';
 
     participant.inviteStatus = InviteStatus.DECLINED;
@@ -392,10 +392,10 @@ export class ChallengesService {
 
     await this.notificationsService.create({
       recipient_id: String(challenge.creatorId),
-      user_id:      String(userId),
+      user_id: String(userId),
       challenge_id: String(challenge._id),
-      messageType:  'challengeInviteDeclined',
-      message:      `${invitedUserName} recusou participar do desafio "${challenge.title}".`,
+      messageType: 'challengeInviteDeclined',
+      message: `${invitedUserName} recusou participar do desafio "${challenge.title}".`,
     });
 
     return { success: true };
@@ -403,8 +403,8 @@ export class ChallengesService {
 
   async leaveChallenge(challengeId: string, userId: string) {
     const participant = await this.participantModel.findOne({
-      challengeId:  new Types.ObjectId(challengeId),
-      userId:       new Types.ObjectId(userId),
+      challengeId: new Types.ObjectId(challengeId),
+      userId: new Types.ObjectId(userId),
       inviteStatus: InviteStatus.ACCEPTED,
     });
 
@@ -415,7 +415,7 @@ export class ChallengesService {
     }
 
     participant.inviteStatus = InviteStatus.LEFT;
-    participant.leftAt       = new Date();
+    participant.leftAt = new Date();
     await participant.save();
 
     return { success: true };
@@ -426,7 +426,9 @@ export class ChallengesService {
 
     return this.postModel
       .find({ challengeId: new Types.ObjectId(challengeId) })
-      .sort({ createdAt: -1 });
+      .populate('userId', 'nome_completo username foto_perfil foto_url')
+      .sort({ createdAt: -1 })
+      .lean();
   }
 
   async createPost(
@@ -437,23 +439,23 @@ export class ChallengesService {
     await this.ensureMembership(challengeId, userId);
 
     const post = await this.postModel.create({
-      challengeId:   new Types.ObjectId(challengeId),
-      userId:        new Types.ObjectId(userId),
-      type:          dto.type || ChallengePostType.REVIEW,
-      content:       dto.content,
+      challengeId: new Types.ObjectId(challengeId),
+      userId: new Types.ObjectId(userId),
+      type: dto.type || ChallengePostType.REVIEW,
+      content: dto.content,
       progressValue: dto.progressValue != null ? Number(dto.progressValue) : null,
     });
 
     // ── Compara como string para evitar divergência entre enums de schema e DTO ──
     const isProgressPost = String(dto.type) === 'progress';
-    const numericValue   = dto.progressValue != null ? Number(dto.progressValue) : null;
+    const numericValue = dto.progressValue != null ? Number(dto.progressValue) : null;
 
     // ── Atualiza progresso do participante ────────────────────────────────────
     if (isProgressPost && numericValue != null && Number.isFinite(numericValue) && numericValue > 0) {
       await this.participantModel.findOneAndUpdate(
         {
-          challengeId:  new Types.ObjectId(challengeId),
-          userId:       new Types.ObjectId(userId),
+          challengeId: new Types.ObjectId(challengeId),
+          userId: new Types.ObjectId(userId),
           inviteStatus: InviteStatus.ACCEPTED,
         },
         { $inc: { progressValue: numericValue } },
@@ -463,13 +465,13 @@ export class ChallengesService {
 
     // ── Notifica todos os outros participantes aceitos ────────────────────────
     const challenge = await this.challengeModel.findById(challengeId).lean();
-    const author    = await this.userModel.findById(userId).lean();
+    const author = await this.userModel.findById(userId).lean();
     const authorName = author?.nome_completo || author?.username || 'Alguém';
 
     const typeLabels: Record<string, string> = {
-      review:      'escreveu uma resenha',
-      commentary:  'fez um comentário',
-      progress:    `registrou ${numericValue ?? ''} páginas lidas`,
+      review: 'escreveu uma resenha',
+      commentary: 'fez um comentário',
+      progress: `registrou ${numericValue ?? ''} páginas lidas`,
     };
     const actionLabel = typeLabels[String(dto.type)] ?? 'publicou no desafio';
 
@@ -478,9 +480,9 @@ export class ChallengesService {
     // Busca todos os participantes aceitos exceto o autor
     const otherParticipants = await this.participantModel
       .find({
-        challengeId:  new Types.ObjectId(challengeId),
+        challengeId: new Types.ObjectId(challengeId),
         inviteStatus: InviteStatus.ACCEPTED,
-        userId:       { $ne: new Types.ObjectId(userId) },
+        userId: { $ne: new Types.ObjectId(userId) },
       })
       .lean();
 
@@ -489,9 +491,9 @@ export class ChallengesService {
       otherParticipants.map((p) =>
         this.notificationsService.create({
           recipient_id: String(p.userId),
-          user_id:      String(userId),
+          user_id: String(userId),
           challenge_id: String(challengeId),
-          messageType:  'challengePost',
+          messageType: 'challengePost',
           message,
         }),
       ),
@@ -505,23 +507,23 @@ export class ChallengesService {
 
     const ranking = await this.participantModel
       .find({
-        challengeId:  new Types.ObjectId(challengeId),
+        challengeId: new Types.ObjectId(challengeId),
         inviteStatus: InviteStatus.ACCEPTED,
       })
       .sort({ progressValue: -1, updatedAt: 1 })
       .lean();
 
     return ranking.map((item, index) => ({
-      userId:        String(item.userId),
+      userId: String(item.userId),
       progressValue: item.progressValue,
-      position:      index + 1,
+      position: index + 1,
     }));
   }
 
   private async ensureMembership(challengeId: string, userId: string) {
     const membership = await this.participantModel.findOne({
-      challengeId:  new Types.ObjectId(challengeId),
-      userId:       new Types.ObjectId(userId),
+      challengeId: new Types.ObjectId(challengeId),
+      userId: new Types.ObjectId(userId),
       inviteStatus: InviteStatus.ACCEPTED,
     });
 

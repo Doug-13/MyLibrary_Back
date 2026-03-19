@@ -15,7 +15,7 @@ export class ChallengePost {
   @Prop({ type: Types.ObjectId, required: true, ref: 'Challenge' })
   challengeId!: Types.ObjectId;
 
-  @Prop({ type: Types.ObjectId, ref: 'User' })
+  @Prop({ type: Types.ObjectId, ref: 'Users' })
   userId?: Types.ObjectId;
 
   @Prop({ required: true, enum: Object.values(ChallengePostType) })
