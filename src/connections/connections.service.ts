@@ -1,10 +1,11 @@
 import { Injectable, forwardRef, Inject } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Connections } from './schema/connections.schema';
 import { Users } from '../user/schema/users.schema';
 import { NotificationDocument } from '../notifications/schemas/notifications.schema';
 import { GamificationService } from '../gamification/gamification.service';
+
 
 @Injectable()
 export class ConnectionsService {
@@ -14,7 +15,7 @@ export class ConnectionsService {
     @InjectModel('Notification') private notificationModel: Model<NotificationDocument>,
     @Inject(forwardRef(() => GamificationService))
     private readonly gamificationService: GamificationService,
-  ) {}
+  ) { }
 
   async createConnection(follower: string, following: string): Promise<Connections> {
     const connection = new this.connectionsModel({ follower, following });
@@ -35,6 +36,34 @@ export class ConnectionsService {
       following: followingId,
     });
     return !!connection;
+  }
+
+  async getMutualFriends(userId: string): Promise<any[]> {
+    // Reutiliza getMutualFriendIds que já funciona no projeto
+    const mutuals = await this.getMutualFriendIds(userId);
+
+    if (!mutuals.length) return [];
+
+    const mutualIds = mutuals.map((m) => m.friendId);
+
+    // Busca dados completos de todos de uma só vez
+    const users = await this.userModel
+      .find({ _id: { $in: mutualIds } })
+      .select('_id nome_completo username email foto_perfil foto_url visibilidade_biblioteca')
+      .lean();
+
+    return (users as any[])
+      .map((u) => ({
+        _id: String(u._id),
+        nome_completo: u.nome_completo || u.username || 'Usuário',
+        username: u.username || '',
+        email: u.email || '',
+        foto_perfil: u.foto_perfil || u.foto_url || null,
+        visibilidade_biblioteca: u.visibilidade_biblioteca || 'friends',
+      }))
+      .sort((a, b) =>
+        a.nome_completo.localeCompare(b.nome_completo, 'pt-BR', { sensitivity: 'base' }),
+      );
   }
 
   async getFollowStatus(userId: string, friendId: string): Promise<{ isFollowing: boolean; isFollowedBack: boolean }> {

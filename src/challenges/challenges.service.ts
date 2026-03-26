@@ -9,6 +9,8 @@ import { Model, Types } from 'mongoose';
 import { CreateChallengeDto } from './dto/create-challenge.dto';
 import { InviteParticipantsDto } from './dto/invite-participants.dto';
 import { CreateChallengePostDto } from './dto/create-challenge-post.dto';
+       
+import { UpdateChallengeDto } from './dto/update-challenge.dto';
 import {
   ReadingChallenge,
   ReadingChallengeDocument,
@@ -57,7 +59,12 @@ export class ChallengesService {
   //   - participantsCount: total de aceitos
   // Apenas 4 queries em batch para todos os desafios — sem N+1.
   // ─────────────────────────────────────────────────────────────────────────
-  private async enrichChallenges(challenges: any[]) {
+  // ─── Trecho a substituir no challenges.service.ts ────────────────────────────
+  // Substitua o método enrichChallenges completo pelo abaixo.
+  // O método agora recebe userId opcional para calcular também o progresso
+  // individual do usuário logado (myProgress), além do progressSummary geral.
+
+  private async enrichChallenges(challenges: any[], currentUserId?: string) {
     if (challenges.length === 0) return [];
 
     const challengeIds = challenges.map((c) => c._id);
@@ -70,7 +77,7 @@ export class ChallengesService {
       ),
     ];
 
-    // Batch 1 (paralelo): criadores, livros e participantes aceitos
+    // Batch paralelo: criadores + livros + participantes aceitos
     const [creators, books, allParticipants] = await Promise.all([
       this.userModel
         .find({ _id: { $in: creatorIds.map((id) => new Types.ObjectId(id)) } })
@@ -80,7 +87,7 @@ export class ChallengesService {
       bookIds.length > 0
         ? this.bookModel
           .find({ _id: { $in: bookIds.map((id) => new Types.ObjectId(id)) } })
-          .select('_id title author image_url')
+          .select('_id title author image_url page_count')
           .lean()
         : Promise.resolve([]),
 
@@ -93,7 +100,7 @@ export class ChallengesService {
         .lean(),
     ]);
 
-    // Batch 2: fotos de todos os participantes (IDs únicos)
+    // Fotos dos participantes
     const participantUserIds = [
       ...new Set((allParticipants as any[]).map((p) => String(p.userId))),
     ];
@@ -105,7 +112,7 @@ export class ChallengesService {
           .lean()
         : [];
 
-    // Maps de lookup O(1)
+    // Maps O(1)
     const creatorMap = new Map(
       (creators as any[]).map((u) => [
         String(u._id),
@@ -123,6 +130,7 @@ export class ChallengesService {
           bookTitle: b.title ?? null,
           bookAuthor: b.author ?? null,
           bookCover: b.image_url ?? null,
+          bookPageCount: b.page_count ?? null,
         },
       ]),
     );
@@ -151,7 +159,10 @@ export class ChallengesService {
       });
     }
 
-    const emptyBook = { bookTitle: null, bookAuthor: null, bookCover: null };
+    const emptyBook = {
+      bookTitle: null, bookAuthor: null,
+      bookCover: null, bookPageCount: null,
+    };
 
     return challenges.map((challenge) => {
       const bookData =
@@ -161,6 +172,54 @@ export class ChallengesService {
 
       const creator = creatorMap.get(String(challenge.creatorId));
       const allChallengeParticipants = participantsMap.get(String(challenge._id)) ?? [];
+
+      // ── progressSummary: média do progresso de todos os participantes ──────
+      // Para desafios de leitura em grupo: média das páginas lidas / total de páginas
+      // Para desafios de livros por mês: média direta dos progressValue (%)
+      let progressSummary = 0;
+
+      if (allChallengeParticipants.length > 0) {
+        const totalProgress = allChallengeParticipants.reduce(
+          (sum, p) => sum + (p.progressValue ?? 0),
+          0,
+        );
+
+        if (
+          challenge.type === 'group_reading' &&
+          bookData.bookPageCount &&
+          bookData.bookPageCount > 0
+        ) {
+          // Progresso em páginas → converte para porcentagem
+          const avgPages = totalProgress / allChallengeParticipants.length;
+          progressSummary = Math.round((avgPages / bookData.bookPageCount) * 100);
+        } else {
+          // Progresso já é % direto
+          progressSummary = Math.round(totalProgress / allChallengeParticipants.length);
+        }
+
+        progressSummary = Math.max(0, Math.min(100, progressSummary));
+      }
+
+      // ── myProgress: progresso do usuário logado neste desafio ─────────────
+      const myParticipant = currentUserId
+        ? allChallengeParticipants.find((p) => p.userId === currentUserId)
+        : null;
+
+      let myProgress = 0;
+      if (myParticipant) {
+        if (
+          challenge.type === 'group_reading' &&
+          bookData.bookPageCount &&
+          bookData.bookPageCount > 0
+        ) {
+          myProgress = Math.round(
+            ((myParticipant.progressValue ?? 0) / bookData.bookPageCount) * 100,
+          );
+        } else {
+          myProgress = myParticipant.progressValue ?? 0;
+        }
+        myProgress = Math.max(0, Math.min(100, myProgress));
+      }
 
       // Até 5 avatares, do mais adiantado ao menos adiantado
       const participants = [...allChallengeParticipants]
@@ -174,6 +233,8 @@ export class ChallengesService {
         creatorPhoto: creator?.photo ?? null,
         participants,
         participantsCount: allChallengeParticipants.length,
+        progressSummary,   // ← média geral do grupo (0–100)
+        myProgress,        // ← progresso do usuário logado (0–100)
         ...bookData,
       };
     });
@@ -213,6 +274,9 @@ export class ChallengesService {
   /**
    * Meus desafios (aceitos) — enriquecidos com capa, criador e participantes.
    */
+  // ─── Substituições nos métodos findAllMy, findInvites e findOne ──────────────
+  // Apenas as linhas de retorno mudam — passe userId como segundo argumento.
+
   async findAllMy(userId: string) {
     const memberships = await this.participantModel.find({
       userId: new Types.ObjectId(userId),
@@ -228,13 +292,10 @@ export class ChallengesService {
       .lean()
       .sort({ createdAt: -1 });
 
-    return this.enrichChallenges(challenges);
+    // ← passa userId para calcular myProgress e progressSummary
+    return this.enrichChallenges(challenges, userId);
   }
 
-  /**
-   * Convites pendentes — enriquecidos com capa, criador e participantes.
-   * Retorna também: creatorName, bookCover, bookTitle, bookAuthor, challengeId.
-   */
   async findInvites(userId: string) {
     const memberships = await this.participantModel.find({
       userId: new Types.ObjectId(userId),
@@ -250,20 +311,51 @@ export class ChallengesService {
       .lean()
       .sort({ createdAt: -1 });
 
-    return this.enrichChallenges(challenges);
+    // ← passa userId para calcular myProgress e progressSummary
+    return this.enrichChallenges(challenges, userId);
+  }
+
+  async update(challengeId: string, userId: string, dto: UpdateChallengeDto) {
+    const challenge = await this.challengeModel.findById(challengeId);
+    if (!challenge) throw new NotFoundException('Desafio não encontrado');
+
+    if (String(challenge.creatorId) !== String(userId)) {
+      throw new ForbiddenException('Somente o criador pode editar o desafio');
+    }
+
+    // Campos editáveis — type e visibility não são alterados para não quebrar participantes
+    const allowedFields: Partial<typeof dto> = {};
+    if (dto.title !== undefined) allowedFields.title = dto.title;
+    if (dto.description !== undefined) allowedFields.description = dto.description;
+    if (dto.targetValue !== undefined) allowedFields.targetValue = Number(dto.targetValue);
+    if (dto.targetUnit !== undefined) allowedFields.targetUnit = dto.targetUnit;
+    if (dto.startDate !== undefined) allowedFields.startDate = new Date(dto.startDate) as any;
+    if (dto.endDate !== undefined) allowedFields.endDate = new Date(dto.endDate) as any;
+    if (dto.bookId !== undefined && challenge.type === 'group_reading') {
+      (allowedFields as any).bookId = new Types.ObjectId(dto.bookId);
+    }
+
+    const updated = await this.challengeModel
+      .findByIdAndUpdate(challengeId, { $set: allowedFields }, { new: true })
+      .lean();
+
+    await this.postModel.create({
+      challengeId: new Types.ObjectId(challengeId),
+      type: ChallengePostType.SYSTEM,
+      content: 'O desafio foi atualizado pelo criador.',
+    });
+
+    return updated;
   }
 
   async findOne(id: string, userId: string) {
     await this.ensureMembership(id, userId);
 
     const challenge = await this.challengeModel.findById(id).lean();
-    if (!challenge) {
-      throw new NotFoundException('Desafio não encontrado');
-    }
+    if (!challenge) throw new NotFoundException('Desafio não encontrado');
 
-    // enrichChallenges popula bookCover, bookTitle, bookAuthor,
-    // creatorName, creatorPhoto e participants com fotos.
-    const [enriched] = await this.enrichChallenges([challenge]);
+    // ← passa userId para calcular myProgress e progressSummary
+    const [enriched] = await this.enrichChallenges([challenge], userId);
     return enriched;
   }
 

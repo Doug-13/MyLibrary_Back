@@ -13,6 +13,7 @@ import { ReadingProgressModule } from './reading-progress/reading-progress.modul
 import { ChallengesModule } from './challenges/challenges.module';
 import { CommunitiesModule } from './communities/communities.module';
 import { BadgesModule } from './badges/badges.module';
+import { ReadingJournalModule } from './readingjournal/readingjournal.module';
 
 dotenv.config();
 
@@ -30,6 +31,7 @@ dotenv.config();
     ChallengesModule,
     CommunitiesModule,
     BadgesModule,
+    ReadingJournalModule,
   ],
 })
 export class AppModule {}

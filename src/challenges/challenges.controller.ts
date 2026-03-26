@@ -12,10 +12,13 @@ import { ChallengesService } from './challenges.service';
 import { CreateChallengeDto } from './dto/create-challenge.dto';
 import { InviteParticipantsDto } from './dto/invite-participants.dto';
 import { CreateChallengePostDto } from './dto/create-challenge-post.dto';
+import { UpdateChallengeDto } from './dto/update-challenge.dto';
+import { Put } from '@nestjs/common';   
+
 
 @Controller('challenges')
 export class ChallengesController {
-  constructor(private readonly challengesService: ChallengesService) {}
+  constructor(private readonly challengesService: ChallengesService) { }
 
   private getUserId(req: any, queryUserId?: string, bodyUserId?: string) {
     const userId = req?.user?.id || queryUserId || bodyUserId;
@@ -142,6 +145,17 @@ export class ChallengesController {
   ) {
     const userId = this.getUserId(req, undefined, bodyUserId);
     return this.challengesService.createPost(id, userId, dto);
+  }
+
+  @Put(':id')
+  update(
+    @Param('id') id: string,
+    @Req() req: any,
+    @Body() dto: UpdateChallengeDto,
+    @Body('userId') bodyUserId?: string,
+  ) {
+    const userId = this.getUserId(req, undefined, bodyUserId);
+    return this.challengesService.update(id, userId, dto);
   }
 
   @Get(':id/ranking')

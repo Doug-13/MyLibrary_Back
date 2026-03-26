@@ -1,12 +1,14 @@
+// src/communities/schemas/community-post.schema.ts
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
 export type CommunityPostDocument = HydratedDocument<CommunityPost>;
 
 export enum CommunityPostType {
-  TEXT = 'text',
-  BOOK = 'book',
-  POLL = 'poll',
+  TEXT     = 'text',
+  BOOK     = 'book',
+  POLL     = 'poll',
   PROGRESS = 'progress',
 }
 
@@ -31,10 +33,10 @@ export class CommunityPost {
   @Prop({ type: Types.ObjectId, ref: 'Book', default: null })
   bookId?: Types.ObjectId;
 
-  @Prop({ default: 0 })
+  @Prop({ type: Number, default: 0 })
   likesCount!: number;
 
-  @Prop({ default: 0 })
+  @Prop({ type: Number, default: 0 })
   commentsCount!: number;
 
   @Prop({ default: true })
@@ -42,5 +44,4 @@ export class CommunityPost {
 }
 
 export const CommunityPostSchema = SchemaFactory.createForClass(CommunityPost);
-
 CommunityPostSchema.index({ communityId: 1, createdAt: -1 });
