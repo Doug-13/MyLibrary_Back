@@ -20,6 +20,7 @@ import { ReviewJoinRequestDto }                  from './dto/review-join-request
 import { CreateCommunityPostDto }                from './dto/create-community-post.dto';
 import { UpdateCommunityMemberRoleDto }          from './dto/update-community-member-role.dto';
 import { CreateCommunityPostCommentDto }         from './dto/create-community-post-comment.dto';
+import { VotePollDto }                           from './dto/vote-poll.dto';
 
 @Controller('communities')
 export class CommunitiesController {
@@ -94,11 +95,11 @@ export class CommunitiesController {
   // ── Alterar papel de membro ───────────────────────────────────────────────
   @Patch(':id/members/:targetUserId/role')
   updateMemberRole(
-    @Param('id') id: string,
-    @Param('targetUserId') targetUserId: string,
-    @Body() dto: UpdateCommunityMemberRoleDto,
-    @Req() req: any,
-    @Body('userId') bodyUserId?: string,
+    @Param('id')             id:             string,
+    @Param('targetUserId')   targetUserId:   string,
+    @Body()                  dto:            UpdateCommunityMemberRoleDto,
+    @Req()                   req:            any,
+    @Body('userId')          bodyUserId?:    string,
   ) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.updateMemberRole(id, targetUserId, dto, userId);
@@ -121,11 +122,11 @@ export class CommunitiesController {
   // ── Revisar solicitação ───────────────────────────────────────────────────
   @Patch(':id/requests/:requestId/review')
   reviewJoinRequest(
-    @Param('id') id: string,
-    @Param('requestId') requestId: string,
-    @Body() dto: ReviewJoinRequestDto,
-    @Req() req: any,
-    @Body('userId') bodyUserId?: string,
+    @Param('id')          id:          string,
+    @Param('requestId')   requestId:   string,
+    @Body()               dto:         ReviewJoinRequestDto,
+    @Req()                req:         any,
+    @Body('userId')       bodyUserId?: string,
   ) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.reviewJoinRequest(id, requestId, dto, userId);
@@ -135,10 +136,17 @@ export class CommunitiesController {
   // POSTS
   // ─────────────────────────────────────────────────────────────────────────
 
-  // ── Listar posts ──────────────────────────────────────────────────────────
+  // ── Listar posts (aceita userId para retornar userVote nas enquetes) ───────
   @Get(':id/posts')
-  listPosts(@Param('id') id: string, @Query('page') page?: number, @Query('limit') limit?: number) {
-    return this.communitiesService.listPosts(id, page, limit);
+  listPosts(
+    @Param('id')       id:          string,
+    @Query('page')     page?:       number,
+    @Query('limit')    limit?:      number,
+    @Query('userId')   queryUserId?: string,
+    @Req()             req?:        any,
+  ) {
+    const userId = req?.user?.id || req?.user?._id || queryUserId || undefined;
+    return this.communitiesService.listPosts(id, page, limit, userId);
   }
 
   // ── Criar post ────────────────────────────────────────────────────────────
@@ -153,6 +161,35 @@ export class CommunitiesController {
   removePost(@Param('id') id: string, @Param('postId') postId: string, @Req() req: any, @Body('userId') bodyUserId?: string) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.removePost(id, postId, userId);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // ENQUETE — VOTAR / LISTAR VOTANTES
+  // ─────────────────────────────────────────────────────────────────────────
+
+  // ── Votar / trocar voto na enquete ────────────────────────────────────────
+  @Post(':id/posts/:postId/poll/vote')
+  votePoll(
+    @Param('id')       communityId: string,
+    @Param('postId')   postId:      string,
+    @Body()            dto:         VotePollDto,
+    @Req()             req:         any,
+    @Body('userId')    bodyUserId?: string,
+  ) {
+    const userId = req.user?.id || req.user?._id || bodyUserId || dto.userId;
+    return this.communitiesService.votePoll(communityId, postId, dto, userId);
+  }
+
+  // ── Listar votantes de uma opção ──────────────────────────────────────────
+  @Get(':id/posts/:postId/poll/voters/:optionId')
+  listPollVoters(
+    @Param('id')         communityId: string,
+    @Param('postId')     postId:      string,
+    @Param('optionId')   optionId:    string,
+    @Query('page')       page?:       number,
+    @Query('limit')      limit?:      number,
+  ) {
+    return this.communitiesService.listPollVoters(communityId, postId, optionId, page, limit);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
