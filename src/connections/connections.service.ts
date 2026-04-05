@@ -25,7 +25,7 @@ export class ConnectionsService {
 
     @Inject(forwardRef(() => GamificationService))
     private readonly gamificationService: GamificationService,
-  ) {}
+  ) { }
 
   private toIdString(value: unknown): string {
     if (!value) return '';
@@ -236,12 +236,14 @@ export class ConnectionsService {
     return notifications;
   }
 
-  async getFollowersWithStatus(): Promise<
+  async getFollowersWithStatus(
+    userId: string,
+  ): Promise<
     Array<{
       user: {
         _id: string;
         nome_completo: string;
-        foto_perfil?: string;
+        foto_perfil?: string | null;
         visibilidade_biblioteca?: string;
         isFollowing: boolean;
         isFollowedByMe: boolean;
@@ -249,7 +251,81 @@ export class ConnectionsService {
       };
     }>
   > {
-    return [];
+    if (!userId || !Types.ObjectId.isValid(userId)) {
+      throw new BadRequestException('ID de usuário inválido.');
+    }
+
+    const followerConnections = await this.connectionsModel
+      .find({ following: userId })
+      .populate(
+        'follower',
+        '_id nome_completo username email foto_perfil foto_url visibilidade_biblioteca sobremim',
+      )
+      .lean();
+
+    if (!followerConnections.length) {
+      return [];
+    }
+
+    const followingConnections = await this.connectionsModel
+      .find({ follower: userId })
+      .select('following')
+      .lean();
+
+    const followingSet = new Set(
+      followingConnections
+        .map((conn: any) => this.toIdString(conn.following))
+        .filter(Boolean),
+    );
+
+    const results = new Map<
+      string,
+      {
+        user: {
+          _id: string;
+          nome_completo: string;
+          foto_perfil?: string | null;
+          visibilidade_biblioteca?: string;
+          isFollowing: boolean;
+          isFollowedByMe: boolean;
+          isMutual: boolean;
+        };
+      }
+    >();
+
+    for (const conn of followerConnections as any[]) {
+      const followerUser = conn.follower;
+      const followerId = this.toIdString(followerUser?._id ?? followerUser);
+
+      if (!followerId || followerId === userId) continue;
+
+      const isFollowedByMe = followingSet.has(followerId);
+
+      if (!results.has(followerId)) {
+        results.set(followerId, {
+          user: {
+            _id: followerId,
+            nome_completo:
+              followerUser?.nome_completo || followerUser?.username || 'Usuário',
+            foto_perfil:
+              followerUser?.foto_perfil || followerUser?.foto_url || null,
+            visibilidade_biblioteca:
+              followerUser?.visibilidade_biblioteca || 'friends',
+            isFollowing: true,
+            isFollowedByMe,
+            isMutual: isFollowedByMe,
+          },
+        });
+      }
+    }
+
+    return Array.from(results.values()).sort((a, b) =>
+      String(a.user.nome_completo || '').localeCompare(
+        String(b.user.nome_completo || ''),
+        'pt-BR',
+        { sensitivity: 'base' },
+      ),
+    );
   }
 
   async deleteConnection(follower: string, following: string): Promise<void> {
