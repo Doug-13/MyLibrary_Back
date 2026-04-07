@@ -1,5 +1,3 @@
-// src/communities/communities.controller.ts
-
 import {
   Body,
   Controller,
@@ -12,15 +10,16 @@ import {
   Req,
 } from '@nestjs/common';
 
-import { CommunitiesService }                    from './communities.service';
-import { CreateCommunityDto }                    from './dto/create-community.dto';
-import { UpdateCommunityDto }                    from './dto/update-community.dto';
-import { JoinCommunityDto }                      from './dto/join-community.dto';
-import { ReviewJoinRequestDto }                  from './dto/review-join-request.dto';
-import { CreateCommunityPostDto }                from './dto/create-community-post.dto';
-import { UpdateCommunityMemberRoleDto }          from './dto/update-community-member-role.dto';
-import { CreateCommunityPostCommentDto }         from './dto/create-community-post-comment.dto';
-import { VotePollDto }                           from './dto/vote-poll.dto';
+import { CommunitiesService } from './communities.service';
+import { CreateCommunityDto } from './dto/create-community.dto';
+import { UpdateCommunityDto } from './dto/update-community.dto';
+import { JoinCommunityDto } from './dto/join-community.dto';
+import { ReviewJoinRequestDto } from './dto/review-join-request.dto';
+import { CreateCommunityPostDto } from './dto/create-community-post.dto';
+import { UpdateCommunityMemberRoleDto } from './dto/update-community-member-role.dto';
+import { CreateCommunityPostCommentDto } from './dto/create-community-post-comment.dto';
+import { UpdateCommunityPostCommentDto } from './dto/update-community-post-comment.dto';
+import { VotePollDto } from './dto/vote-poll.dto';
 
 @Controller('communities')
 export class CommunitiesController {
@@ -36,11 +35,11 @@ export class CommunitiesController {
   // ── Listar comunidades ────────────────────────────────────────────────────
   @Get()
   findAll(
-    @Query('search')   search?:   string,
+    @Query('search') search?: string,
     @Query('category') category?: string,
-    @Query('page')     page?:     number,
-    @Query('limit')    limit?:    number,
-    @Query('userId')   userId?:   string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Query('userId') userId?: string,
   ) {
     return this.communitiesService.findAll(search, category, page, limit, userId);
   }
@@ -52,14 +51,19 @@ export class CommunitiesController {
     return this.communitiesService.findOne(id, userId);
   }
 
-  // ── Editar ────────────────────────────────────────────────────────────────
+  // ── Editar comunidade (somente criador) ───────────────────────────────────
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateCommunityDto, @Req() req: any, @Body('userId') bodyUserId?: string) {
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateCommunityDto,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
+  ) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.update(id, dto, userId);
   }
 
-  // ── Excluir ───────────────────────────────────────────────────────────────
+  // ── Excluir comunidade (somente criador) ──────────────────────────────────
   @Delete(':id')
   remove(@Param('id') id: string, @Req() req: any, @Body() body: { userId?: string }) {
     const userId = req.user?.id || req.user?._id || body?.userId || null;
@@ -95,11 +99,11 @@ export class CommunitiesController {
   // ── Alterar papel de membro ───────────────────────────────────────────────
   @Patch(':id/members/:targetUserId/role')
   updateMemberRole(
-    @Param('id')             id:             string,
-    @Param('targetUserId')   targetUserId:   string,
-    @Body()                  dto:            UpdateCommunityMemberRoleDto,
-    @Req()                   req:            any,
-    @Body('userId')          bodyUserId?:    string,
+    @Param('id') id: string,
+    @Param('targetUserId') targetUserId: string,
+    @Body() dto: UpdateCommunityMemberRoleDto,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
   ) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.updateMemberRole(id, targetUserId, dto, userId);
@@ -107,7 +111,12 @@ export class CommunitiesController {
 
   // ── Remover membro ────────────────────────────────────────────────────────
   @Delete(':id/members/:targetUserId')
-  removeMember(@Param('id') id: string, @Param('targetUserId') targetUserId: string, @Req() req: any, @Body('userId') bodyUserId?: string) {
+  removeMember(
+    @Param('id') id: string,
+    @Param('targetUserId') targetUserId: string,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
+  ) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.removeMember(id, targetUserId, userId);
   }
@@ -122,11 +131,11 @@ export class CommunitiesController {
   // ── Revisar solicitação ───────────────────────────────────────────────────
   @Patch(':id/requests/:requestId/review')
   reviewJoinRequest(
-    @Param('id')          id:          string,
-    @Param('requestId')   requestId:   string,
-    @Body()               dto:         ReviewJoinRequestDto,
-    @Req()                req:         any,
-    @Body('userId')       bodyUserId?: string,
+    @Param('id') id: string,
+    @Param('requestId') requestId: string,
+    @Body() dto: ReviewJoinRequestDto,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
   ) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.reviewJoinRequest(id, requestId, dto, userId);
@@ -136,14 +145,14 @@ export class CommunitiesController {
   // POSTS
   // ─────────────────────────────────────────────────────────────────────────
 
-  // ── Listar posts (aceita userId para retornar userVote nas enquetes) ───────
+  // ── Listar posts ──────────────────────────────────────────────────────────
   @Get(':id/posts')
   listPosts(
-    @Param('id')       id:          string,
-    @Query('page')     page?:       number,
-    @Query('limit')    limit?:      number,
-    @Query('userId')   queryUserId?: string,
-    @Req()             req?:        any,
+    @Param('id') id: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Query('userId') queryUserId?: string,
+    @Req() req?: any,
   ) {
     const userId = req?.user?.id || req?.user?._id || queryUserId || undefined;
     return this.communitiesService.listPosts(id, page, limit, userId);
@@ -151,43 +160,51 @@ export class CommunitiesController {
 
   // ── Criar post ────────────────────────────────────────────────────────────
   @Post(':id/posts')
-  createPost(@Param('id') id: string, @Body() dto: CreateCommunityPostDto, @Req() req: any, @Body('userId') bodyUserId?: string) {
+  createPost(
+    @Param('id') id: string,
+    @Body() dto: CreateCommunityPostDto,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
+  ) {
     const userId = req.user?.id || req.user?._id || bodyUserId || dto.userId;
     return this.communitiesService.createPost(id, dto, userId);
   }
 
   // ── Remover post ──────────────────────────────────────────────────────────
   @Delete(':id/posts/:postId')
-  removePost(@Param('id') id: string, @Param('postId') postId: string, @Req() req: any, @Body('userId') bodyUserId?: string) {
+  removePost(
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
+  ) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.removePost(id, postId, userId);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // ENQUETE — VOTAR / LISTAR VOTANTES
+  // ENQUETE
   // ─────────────────────────────────────────────────────────────────────────
 
-  // ── Votar / trocar voto na enquete ────────────────────────────────────────
   @Post(':id/posts/:postId/poll/vote')
   votePoll(
-    @Param('id')       communityId: string,
-    @Param('postId')   postId:      string,
-    @Body()            dto:         VotePollDto,
-    @Req()             req:         any,
-    @Body('userId')    bodyUserId?: string,
+    @Param('id') communityId: string,
+    @Param('postId') postId: string,
+    @Body() dto: VotePollDto,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
   ) {
     const userId = req.user?.id || req.user?._id || bodyUserId || dto.userId;
     return this.communitiesService.votePoll(communityId, postId, dto, userId);
   }
 
-  // ── Listar votantes de uma opção ──────────────────────────────────────────
   @Get(':id/posts/:postId/poll/voters/:optionId')
   listPollVoters(
-    @Param('id')         communityId: string,
-    @Param('postId')     postId:      string,
-    @Param('optionId')   optionId:    string,
-    @Query('page')       page?:       number,
-    @Query('limit')      limit?:      number,
+    @Param('id') communityId: string,
+    @Param('postId') postId: string,
+    @Param('optionId') optionId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
   ) {
     return this.communitiesService.listPollVoters(communityId, postId, optionId, page, limit);
   }
@@ -196,16 +213,24 @@ export class CommunitiesController {
   // CURTIDAS
   // ─────────────────────────────────────────────────────────────────────────
 
-  // ── Curtir / descurtir (toggle) ───────────────────────────────────────────
   @Post(':id/posts/:postId/like')
-  toggleLike(@Param('id') communityId: string, @Param('postId') postId: string, @Req() req: any, @Body('userId') bodyUserId?: string) {
+  toggleLike(
+    @Param('id') communityId: string,
+    @Param('postId') postId: string,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
+  ) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.toggleLike(communityId, postId, userId);
   }
 
-  // ── Status de curtida ─────────────────────────────────────────────────────
   @Get(':id/posts/:postId/like')
-  getLikeStatus(@Param('id') communityId: string, @Param('postId') postId: string, @Req() req: any, @Query('userId') queryUserId?: string) {
+  getLikeStatus(
+    @Param('id') communityId: string,
+    @Param('postId') postId: string,
+    @Req() req: any,
+    @Query('userId') queryUserId?: string,
+  ) {
     const userId = req.user?.id || req.user?._id || queryUserId;
     return this.communitiesService.getLikeStatus(postId, userId);
   }
@@ -214,33 +239,49 @@ export class CommunitiesController {
   // COMENTÁRIOS
   // ─────────────────────────────────────────────────────────────────────────
 
-  // ── Listar comentários ────────────────────────────────────────────────────
   @Get(':id/posts/:postId/comments')
-  listComments(@Param('id') communityId: string, @Param('postId') postId: string, @Query('page') page?: number, @Query('limit') limit?: number) {
+  listComments(
+    @Param('id') communityId: string,
+    @Param('postId') postId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
     return this.communitiesService.listComments(communityId, postId, page, limit);
   }
 
-  // ── Criar comentário ──────────────────────────────────────────────────────
   @Post(':id/posts/:postId/comments')
   createComment(
-    @Param('id')     communityId: string,
-    @Param('postId') postId:      string,
-    @Body()          dto:         CreateCommunityPostCommentDto,
-    @Req()           req:         any,
-    @Body('userId')  bodyUserId?: string,
+    @Param('id') communityId: string,
+    @Param('postId') postId: string,
+    @Body() dto: CreateCommunityPostCommentDto,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
   ) {
     const userId = req.user?.id || req.user?._id || bodyUserId || dto.userId;
     return this.communitiesService.createComment(communityId, postId, dto, userId);
   }
 
-  // ── Excluir comentário ────────────────────────────────────────────────────
+  // ── Editar comentário: autor, owner ou moderator ──────────────────────────
+  @Patch(':id/posts/:postId/comments/:commentId')
+  updateComment(
+    @Param('id') communityId: string,
+    @Param('postId') postId: string,
+    @Param('commentId') commentId: string,
+    @Body() dto: UpdateCommunityPostCommentDto,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
+  ) {
+    const userId = req.user?.id || req.user?._id || bodyUserId;
+    return this.communitiesService.updateComment(communityId, postId, commentId, dto, userId);
+  }
+
   @Delete(':id/posts/:postId/comments/:commentId')
   removeComment(
-    @Param('id')          communityId: string,
-    @Param('postId')      postId:      string,
-    @Param('commentId')   commentId:   string,
-    @Req()                req:         any,
-    @Body('userId')       bodyUserId?: string,
+    @Param('id') communityId: string,
+    @Param('postId') postId: string,
+    @Param('commentId') commentId: string,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
   ) {
     const userId = req.user?.id || req.user?._id || bodyUserId;
     return this.communitiesService.removeComment(communityId, postId, commentId, userId);

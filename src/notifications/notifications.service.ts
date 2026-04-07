@@ -41,7 +41,7 @@ export class NotificationsService {
   ) {}
 
   // ─── Tipos que usam deduplicação ──────────────────────────────────────────
-  private shouldDeduplicate(messageType: string) {
+  private shouldDeduplicate(messageType: string): boolean {
     return [
       'newFollower',
       'loanRequest',
@@ -53,13 +53,31 @@ export class NotificationsService {
       'communityInvite',
       'communityModerator',
       'communityModeratorRemoved',
-      // challengePost NÃO entra aqui — é tratado separadamente via upsert
     ].includes(messageType);
   }
 
-  // ─── Tipos que são eventos repetíveis (não deduplicam, mas usam upsert p/ evitar E11000) ──
-  private shouldUpsert(messageType: string) {
-    return ['challengePost'].includes(messageType);
+  // ─── Tipos de post — sempre inserção nova, nunca deduplica ───────────────
+  private isPostType(messageType: string): boolean {
+    return ['challengePost', 'communityPost'].includes(messageType);
+  }
+
+  // ─── Helpers para detectar tipo de notificação ────────────────────────────
+  private isCommunityType(messageType: string): boolean {
+    return [
+      'communityInvite',
+      'communityModerator',
+      'communityModeratorRemoved',
+      'communityPost',
+    ].includes(messageType);
+  }
+
+  private isChallengeType(messageType: string): boolean {
+    return [
+      'challengeInvite',
+      'challengeInviteAccepted',
+      'challengeInviteDeclined',
+      'challengePost',
+    ].includes(messageType);
   }
 
   // ─── Texto do push por tipo ───────────────────────────────────────────────
@@ -122,11 +140,40 @@ export class NotificationsService {
           body: ctx.customMessage || `${sender} fez uma nova publicação em ${challenge}`,
         };
 
-      // ── Comunidade ──────────────────────────────────────────────────────────
+      case 'communityPost':
+        return {
+          title: `👥 Novidade em ${community}`,
+          body: ctx.customMessage || `${sender} fez uma nova publicação em ${community}`,
+        };
+
       case 'communityInvite':
         return {
           title: '👥 Convite para comunidade',
           body: ctx.customMessage || `${sender} convidou você para participar de ${community}`,
+        };
+
+      case 'communityJoined':
+        return {
+          title: '👥 Novo membro',
+          body: ctx.customMessage || `${sender} entrou na comunidade ${community}`,
+        };
+
+      case 'communityJoinRequest':
+        return {
+          title: '👥 Solicitação de entrada',
+          body: ctx.customMessage || `${sender} solicitou entrar em ${community}`,
+        };
+
+      case 'communityJoinApproved':
+        return {
+          title: '✅ Solicitação aprovada',
+          body: ctx.customMessage || `Sua entrada em ${community} foi aprovada!`,
+        };
+
+      case 'communityJoinRejected':
+        return {
+          title: 'Solicitação recusada',
+          body: ctx.customMessage || `Sua entrada em ${community} não foi aprovada.`,
         };
 
       case 'communityModerator':
@@ -139,6 +186,18 @@ export class NotificationsService {
         return {
           title: 'Moderação removida',
           body: ctx.customMessage || `Você não é mais moderador de ${community}`,
+        };
+
+      case 'communityMemberRemoved':
+        return {
+          title: 'Removido da comunidade',
+          body: ctx.customMessage || `Você foi removido de ${community}`,
+        };
+
+      case 'communityPostComment':
+        return {
+          title: '💬 Novo comentário',
+          body: ctx.customMessage || `${sender} comentou no seu post em ${community}`,
         };
 
       default:
@@ -235,25 +294,7 @@ export class NotificationsService {
     return (n as RichNotification) || null;
   }
 
-  // ─── Helpers para detectar tipo de notificação ────────────────────────────
-  private isCommunityType(messageType: string): boolean {
-    return [
-      'communityInvite',
-      'communityModerator',
-      'communityModeratorRemoved',
-    ].includes(messageType);
-  }
-
-  private isChallengeType(messageType: string): boolean {
-    return [
-      'challengeInvite',
-      'challengeInviteAccepted',
-      'challengeInviteDeclined',
-      'challengePost',
-    ].includes(messageType);
-  }
-
-  // ─── Envio de push (extraído para reutilização) ───────────────────────────
+  // ─── Envio de push ────────────────────────────────────────────────────────
   private async sendPush(
     saved: NotificationDocument,
     messageType: string,
@@ -285,7 +326,7 @@ export class NotificationsService {
         customMessage:  message              || undefined,
       });
 
-      // ── Determina tela de destino ao tocar na notificação ──────────────────
+      // ── Determina tela de destino ao tocar na notificação ─────────────────
       let screen   = 'Notifications';
       let screenId = '';
 
@@ -355,7 +396,7 @@ export class NotificationsService {
       read_at      = null,
     } = createNotificationDto;
 
-    // ── Deduplicação simples (sem push) ───────────────────────────────────────
+    // ── Deduplicação para tipos que não devem se repetir ─────────────────────
     if (this.shouldDeduplicate(messageType)) {
       const existing = await this.notificationModel.findOne({
         recipient_id,
@@ -376,42 +417,9 @@ export class NotificationsService {
       }
     }
 
-    // ── Upsert com push (eventos repetíveis como challengePost) ───────────────
-    // Evita E11000 ao reutilizar o documento existente, mas sempre envia push
-    // pois cada post é um evento novo que o usuário deve ser notificado.
-    if (this.shouldUpsert(messageType)) {
-      this.logger.log(
-        `[CREATE] UPSERT recipient=${recipient_id} from=${user_id} type=${messageType} challenge=${challenge_id ?? '-'}`,
-      );
-
-      const upserted = await this.notificationModel.findOneAndUpdate(
-        {
-          recipient_id,
-          user_id,
-          book_id:      book_id      ?? null,
-          challenge_id: challenge_id ?? null,
-          messageType,
-        },
-        {
-          $set: {
-            message,
-            status:     'unread',
-            read_at:    null,
-            created_at: new Date(), // renova o timestamp para aparecer como nova
-          },
-        },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
-      );
-
-      this.logger.log(`[CREATE] UPSERT salvo id=${upserted._id}`);
-
-      // Envia push mesmo sendo upsert — é um evento novo
-      await this.sendPush(upserted, messageType, recipient_id, user_id, book_id, challenge_id, message);
-
-      return upserted;
-    }
-
-    // ── Inserção normal ───────────────────────────────────────────────────────
+    // ── Posts e todos os demais tipos — sempre inserção nova + push ───────────
+    // challengePost e communityPost nunca deduplicam pois cada post
+    // é um evento distinto que o usuário precisa ser notificado.
     this.logger.log(
       `[CREATE] recipient=${recipient_id} from=${user_id} type=${messageType} challenge=${challenge_id ?? '-'} book=${book_id ?? '-'}`,
     );
@@ -434,6 +442,7 @@ export class NotificationsService {
     return saved;
   }
 
+  // ─── Queries ──────────────────────────────────────────────────────────────
   async findAll(recipient_id: string): Promise<NotificationDocument[]> {
     return this.notificationModel.find({ recipient_id }).sort({ created_at: -1 }).exec();
   }

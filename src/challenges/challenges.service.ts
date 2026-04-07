@@ -9,7 +9,8 @@ import { Model, Types } from 'mongoose';
 import { CreateChallengeDto } from './dto/create-challenge.dto';
 import { InviteParticipantsDto } from './dto/invite-participants.dto';
 import { CreateChallengePostDto } from './dto/create-challenge-post.dto';
-       
+import { UpdateChallengePostDto } from './dto/update-challenge-post.dto';
+
 import { UpdateChallengeDto } from './dto/update-challenge.dto';
 import {
   ReadingChallenge,
@@ -593,6 +594,96 @@ export class ChallengesService {
 
     return post;
   }
+
+
+  async updatePost(
+    challengeId: string,
+    postId: string,
+    userId: string,
+    dto: UpdateChallengePostDto,
+  ) {
+    await this.ensureMembership(challengeId, userId);
+
+    const post = await this.postModel.findOne({
+      _id: new Types.ObjectId(postId),
+      challengeId: new Types.ObjectId(challengeId),
+    });
+
+    if (!post) throw new NotFoundException('Post não encontrado');
+
+    if (post.type === ChallengePostType.SYSTEM) {
+      throw new ForbiddenException('Posts do sistema não podem ser editados');
+    }
+
+    const isAuthor = String(post.userId) === String(userId);
+
+    const challenge = await this.challengeModel.findById(challengeId).lean();
+    const isCreator = String(challenge?.creatorId) === String(userId);
+
+    if (!isAuthor && !isCreator) {
+      throw new ForbiddenException('Sem permissão para editar este post');
+    }
+
+    const content = String(dto.content || '').trim();
+    if (!content) throw new BadRequestException('Conteúdo é obrigatório');
+
+    post.content = content;
+    await post.save();
+
+    return this.postModel
+      .findById(post._id)
+      .populate('userId', 'nome_completo username foto_perfil foto_url')
+      .lean();
+  }
+
+  async removePost(
+    challengeId: string,
+    postId: string,
+    userId: string,
+  ) {
+    await this.ensureMembership(challengeId, userId);
+
+    const post = await this.postModel.findOne({
+      _id: new Types.ObjectId(postId),
+      challengeId: new Types.ObjectId(challengeId),
+    });
+
+    if (!post) throw new NotFoundException('Post não encontrado');
+
+    if (post.type === ChallengePostType.SYSTEM) {
+      throw new ForbiddenException('Posts do sistema não podem ser removidos');
+    }
+
+    const isAuthor = String(post.userId) === String(userId);
+
+    const challenge = await this.challengeModel.findById(challengeId).lean();
+    const isCreator = String(challenge?.creatorId) === String(userId);
+
+    if (!isAuthor && !isCreator) {
+      throw new ForbiddenException('Sem permissão para remover este post');
+    }
+
+    // Se era post de progresso, desfaz o incremento no participante
+    if (
+      post.type === ChallengePostType.PROGRESS &&
+      post.progressValue != null &&
+      Number(post.progressValue) > 0
+    ) {
+      await this.participantModel.findOneAndUpdate(
+        {
+          challengeId: new Types.ObjectId(challengeId),
+          userId: post.userId,
+          inviteStatus: InviteStatus.ACCEPTED,
+        },
+        { $inc: { progressValue: -Number(post.progressValue) } },
+      );
+    }
+
+    await this.postModel.deleteOne({ _id: post._id });
+
+    return { message: 'Post removido com sucesso' };
+  }
+
 
   async getRanking(challengeId: string, userId: string) {
     await this.ensureMembership(challengeId, userId);

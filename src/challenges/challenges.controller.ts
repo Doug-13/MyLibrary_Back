@@ -13,8 +13,9 @@ import { CreateChallengeDto } from './dto/create-challenge.dto';
 import { InviteParticipantsDto } from './dto/invite-participants.dto';
 import { CreateChallengePostDto } from './dto/create-challenge-post.dto';
 import { UpdateChallengeDto } from './dto/update-challenge.dto';
-import { Put } from '@nestjs/common';   
-
+// import { Put } from '@nestjs/common';   
+import { Put, Delete, Patch } from '@nestjs/common';
+import { UpdateChallengePostDto } from './dto/update-challenge-post.dto';
 
 @Controller('challenges')
 export class ChallengesController {
@@ -167,4 +168,31 @@ export class ChallengesController {
     const userId = this.getUserId(req, queryUserId);
     return this.challengesService.getRanking(id, userId);
   }
+
+
+  // Dentro da classe ChallengesController:
+
+  @Patch(':id/posts/:postId')
+  updatePost(
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+    @Req() req: any,
+    @Body() dto: UpdateChallengePostDto,
+    @Body('userId') bodyUserId?: string,
+  ) {
+    const userId = this.getUserId(req, undefined, bodyUserId);
+    return this.challengesService.updatePost(id, postId, userId, dto);
+  }
+
+  @Delete(':id/posts/:postId')
+  removePost(
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+    @Req() req: any,
+    @Body('userId') bodyUserId?: string,
+  ) {
+    const userId = this.getUserId(req, undefined, bodyUserId);
+    return this.challengesService.removePost(id, postId, userId);
+  }
+
 }

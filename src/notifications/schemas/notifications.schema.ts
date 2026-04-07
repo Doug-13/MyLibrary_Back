@@ -20,6 +20,8 @@ export const NotificationSchema = new Schema({
   read_at: { type: Date, required: false, default: null },
 });
 
+// Índice único PARCIAL — deduplica apenas tipos que não devem se repetir.
+// Posts (challengePost, communityPost) ficam de fora e sempre geram novo documento.
 NotificationSchema.index(
   {
     recipient_id: 1,
@@ -28,7 +30,26 @@ NotificationSchema.index(
     challenge_id: 1,
     messageType: 1,
   },
-  { unique: true, name: 'unique_notification_constraint' },
+  {
+    unique: true,
+    name: 'unique_notification_constraint',
+    partialFilterExpression: {
+      messageType: {
+        $in: [
+          'newFollower',
+          'loanRequest',
+          'loanApproved',
+          'returnReminder',
+          'challengeInvite',
+          'challengeInviteAccepted',
+          'challengeInviteDeclined',
+          'communityInvite',
+          'communityModerator',
+          'communityModeratorRemoved',
+        ],
+      },
+    },
+  },
 );
 
 export interface Notification {
