@@ -48,7 +48,7 @@ export class UserService {
         $or: [{ nome_completo: rx }, { username: rx }, { email: rx }],
       })
       .limit(Math.min(Math.max(limit || 50, 1), 100))
-      .select('_id idFirebase nome_completo username email foto_perfil')
+      .select('_id nome_completo username foto_perfil')
       .exec();
   }
 

@@ -3,11 +3,13 @@ import { BadgesService } from './badges.service';
 import { CreateBadgeDto } from './dto/create-badge.dto';
 import { UpdateBadgeDto } from './dto/update-badge.dto';
 import { CreateUserBadgeDto } from './dto/create-user-badge.dto';
+import { AdminOnly } from '../auth/decorators';
 
 @Controller('badges')
 export class BadgesController {
   constructor(private readonly badgesService: BadgesService) {}
 
+  @AdminOnly()
   @Post()
   async create(@Body() createBadgeDto: CreateBadgeDto) {
     return this.badgesService.create(createBadgeDto);
@@ -23,6 +25,7 @@ export class BadgesController {
     return this.badgesService.findCatalog();
   }
 
+  @AdminOnly()
   @Patch(':code')
   async update(
     @Param('code') code: string,
@@ -31,17 +34,20 @@ export class BadgesController {
     return this.badgesService.update(code, updateBadgeDto);
   }
 
+  @AdminOnly()
   @Delete(':code')
   async remove(@Param('code') code: string) {
     return this.badgesService.remove(code);
   }
 
+  @AdminOnly()
   @Post('seed')
   async seed() {
     await this.badgesService.ensureSeed();
     return { ok: true };
   }
 
+  @AdminOnly()
   @Post('user-badge')
   async createUserBadge(@Body() createUserBadgeDto: CreateUserBadgeDto) {
     return this.badgesService.createUserBadge(createUserBadgeDto);
