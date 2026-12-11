@@ -79,33 +79,82 @@ export class ConnectionsService {
     return mutualFriends;
   }
 
-  async getFollowersWithStatus(userId: string): Promise<any[]> {
+  async getFollowersWithStatus(userId: string): Promise<Array<{
+    user: {
+      _id: string;
+      nome_completo: string;
+      foto_perfil?: string;
+      visibilidade_biblioteca?: string;
+      isFollowing: boolean;      // eu -> ele(a)
+      isFollowedByMe: boolean;   // ele(a) -> eu
+      isMutual: boolean;         // ambos
+    }
+  }>> {
+    // 1) Quem ME SEGUE
     const followers = await this.connectionsModel
       .find({ following: userId })
-      .populate('follower')
-      .exec();
+      .populate('follower', '_id nome_completo foto_perfil visibilidade_biblioteca')
+      .lean();
 
-    const result = await Promise.all(
-      followers.map(async (conn) => {
-        const followerUser = conn.follower as any;
+    // 2) Quem EU SIGO
+    const following = await this.connectionsModel
+      .find({ follower: userId })
+      .populate('following', '_id nome_completo foto_perfil visibilidade_biblioteca')
+      .lean();
 
-        const isFollowing = await this.isFollowing(userId, followerUser._id.toString());
-        const isFollowedByMe = await this.isFollowing(followerUser._id.toString(), userId);
+    // Conjuntos para checagem O(1)
+    const followersSet = new Set<string>(followers.map(c => c.follower._id.toString()));   // eles -> eu
+    const followingSet = new Set<string>(following.map(c => c.following._id.toString()));  // eu -> eles
 
-        return {
-          user: {
-            _id: followerUser._id,
-            nome_completo: followerUser.nome_completo,
-            foto_perfil: followerUser.foto_perfil,
-            isFollowing,
-            isFollowedByMe,
-            visibilidade_biblioteca:followerUser.visibilidade_biblioteca
-          }
-        };
-      })
+    // Mapa unificado por usuário
+    const map = new Map<string, any>();
+
+    // Helper para inserir/atualizar
+    const upsert = (u: any, partial: { isFollowing?: boolean; isFollowedByMe?: boolean }) => {
+      const id = u._id.toString();
+      const prev = map.get(id) || {
+        user: {
+          _id: id,
+          nome_completo: u.nome_completo,
+          foto_perfil: u.foto_perfil,
+          visibilidade_biblioteca: u.visibilidade_biblioteca,
+          isFollowing: false,
+          isFollowedByMe: false,
+          isMutual: false,
+        }
+      };
+      const next = {
+        user: {
+          ...prev.user,
+          ...partial,
+        }
+      };
+      next.user.isMutual = !!(next.user.isFollowing && next.user.isFollowedByMe);
+      map.set(id, next);
+    };
+
+    // 3) Adiciona seguidores (eles -> eu)
+    for (const conn of followers) {
+      const u = conn.follower as any;
+      upsert(u, {
+        isFollowedByMe: true,
+        isFollowing: followingSet.has(u._id.toString()),
+      });
+    }
+
+    // 4) Adiciona seguidos (eu -> eles)
+    for (const conn of following) {
+      const u = conn.following as any;
+      upsert(u, {
+        isFollowing: true,
+        isFollowedByMe: followersSet.has(u._id.toString()),
+      });
+    }
+
+    // 5) Resultado ordenado opcionalmente por nome
+    return Array.from(map.values()).sort((a, b) =>
+      (a.user.nome_completo || '').localeCompare(b.user.nome_completo || '', 'pt-BR')
     );
-
-    return result;
   }
 
   async deleteConnection(follower: string, following: string): Promise<void> {
