@@ -104,8 +104,9 @@ export class FirebaseAuthGuard implements CanActivate {
 
     const doc = await this.userModel.findOne({ idFirebase: uid }).select('_id').lean().exec();
     const id = doc?._id ? String(doc._id) : null;
-    // Não guarda "não encontrado" por muito tempo: o cadastro acontece logo depois do login.
-    this.cache.set(uid, { id, exp: Date.now() + (id ? CACHE_TTL_MS : 5_000) });
+    // Não guarda "não encontrado": o cadastro acontece logo depois do login e o
+    // usuário novo precisa ser reconhecido já na chamada seguinte.
+    if (id) this.cache.set(uid, { id, exp: Date.now() + CACHE_TTL_MS });
     return id;
   }
 

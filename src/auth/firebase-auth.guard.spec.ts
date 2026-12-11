@@ -70,6 +70,22 @@ describe('FirebaseAuthGuard', () => {
     await expect(makeGuard().canActivate(c)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('reconhece usuário recém-cadastrado na chamada seguinte (sem cache de "não encontrado")', async () => {
+    let doc: any = null;
+    const reflector = { getAllAndOverride: () => false } as unknown as Reflector;
+    const userModel: any = {
+      findOne: () => ({ select: () => ({ lean: () => ({ exec: async () => doc }) }) }),
+    };
+    const guard = new FirebaseAuthGuard(reflector, userModel);
+
+    // 1) cadastro: o usuário ainda não existe no Mongo
+    await guard.canActivate(ctx({ headers: auth, method: 'POST', body: { idFirebase: 'uid-me' } }).c);
+    // 2) logo depois do cadastro ele já cria um livro
+    doc = { _id: ME };
+    const { c } = ctx({ headers: auth, method: 'POST', body: { owner_id: ME } });
+    await expect(guard.canActivate(c)).resolves.toBe(true);
+  });
+
   it('aceita o próprio userId no body', async () => {
     const { c } = ctx({ headers: auth, method: 'POST', body: { userId: ME } });
     await expect(makeGuard().canActivate(c)).resolves.toBe(true);
