@@ -16,6 +16,7 @@ import { UpdateCommunityDto } from './dto/update-community.dto';
 import { JoinCommunityDto } from './dto/join-community.dto';
 import { ReviewJoinRequestDto } from './dto/review-join-request.dto';
 import { CreateCommunityPostDto } from './dto/create-community-post.dto';
+import { UpdateCommunityPostDto } from './dto/update-community-post.dto';
 import { UpdateCommunityMemberRoleDto } from './dto/update-community-member-role.dto';
 import { CreateCommunityPostCommentDto } from './dto/create-community-post-comment.dto';
 import { UpdateCommunityPostCommentDto } from './dto/update-community-post-comment.dto';
@@ -171,6 +172,17 @@ export class CommunitiesController {
   }
 
   // ── Remover post ──────────────────────────────────────────────────────────
+  @Patch(':id/posts/:postId')
+  updatePost(
+    @Param('id') id: string,
+    @Param('postId') postId: string,
+    @Req() req: any,
+    @Body() dto: UpdateCommunityPostDto,
+  ) {
+    const userId = req.user?.id || req.user?._id || (dto as any)?.userId;
+    return this.communitiesService.updatePost(id, postId, dto, userId);
+  }
+
   @Delete(':id/posts/:postId')
   removePost(
     @Param('id') id: string,

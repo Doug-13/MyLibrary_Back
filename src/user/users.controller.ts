@@ -8,7 +8,27 @@ import {
   Post,
   Query,
   BadRequestException,
+  Req,
 } from '@nestjs/common';
+import { AdminOnly } from '../auth/decorators';
+
+/** Campos privados que nunca vão para outros usuários (LGPD). */
+const PRIVATE_FIELDS = [
+  'email',
+  'telefone',
+  'endereco',
+  'data_nascimento',
+  'expoPushToken',
+  'notifications',
+  'idFirebase',
+];
+
+function toPublicUser(u: any) {
+  if (!u || typeof u !== 'object' || u._bsontype) return u; // ObjectId não populado
+  const obj = typeof u.toObject === 'function' ? u.toObject() : { ...u };
+  for (const f of PRIVATE_FIELDS) delete obj[f];
+  return obj;
+}
 import { UserService } from './users.service';
 import { ConnectionsService } from '../connections/connections.service';
 import { BooksService } from '../books/books.service';
@@ -36,6 +56,7 @@ export class UserController {
    *  LISTAGEM
    *  GET /users
    *  ============================================================ */
+  @AdminOnly()
   @Get()
   async findAll() {
     return this.userService.findAll();
@@ -100,8 +121,12 @@ export class UserController {
    *  PATCH /users/id/:userId
    *  ============================================================ */
   @Get('id/:userId')
-  async findOneByMongoId(@Param('userId') userId: string) {
-    return this.userService.findByIdOrThrow(userId);
+  async findOneByMongoId(@Param('userId') userId: string, @Req() req: any) {
+    const user = await this.userService.findByIdOrThrow(userId);
+    // Perfil completo só para o próprio usuário. Sem token (app antigo, AUTH_MODE=permissive)
+    // mantém o comportamento anterior até você ativar AUTH_MODE=enforce.
+    if (req.user && req.user.id !== String(userId)) return toPublicUser(user);
+    return user;
   }
 
   @Patch('id/:userId')
@@ -129,7 +154,7 @@ export class UserController {
     );
 
     return users.map((u) => ({
-      ...u.toObject(),
+      ...toPublicUser(u),
       isFollowing: followingIds.includes(u._id.toString()),
     }));
   }
@@ -142,11 +167,11 @@ export class UserController {
     const books = await this.booksService.getBooksByUserId(userId);
 
     return {
-      user,
+      user: toPublicUser(user),
       books,
       friends: [
-        ...followers.map((f) => f.follower),
-        ...following.map((f) => f.following),
+        ...followers.map((f) => toPublicUser(f.follower)),
+        ...following.map((f) => toPublicUser(f.following)),
       ],
     };
   }

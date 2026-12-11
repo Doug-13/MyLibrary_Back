@@ -1,20 +1,33 @@
 import * as dotenv from 'dotenv';
 dotenv.config();
 
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const logger = new Logger('Bootstrap');
 
-  app.enableCors({
-    origin: '*', // ou especifique URLs se preferir
-  });
+  // App mobile não precisa de CORS. Libere origens web só se precisar (ex.: painel admin).
+  const origins = (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  app.enableCors({ origin: origins.length ? origins : false });
+
+  // Faz os decorators do class-validator nos DTOs realmente valerem.
+  // Depois de testar todas as telas, troque para whitelist: true (remove campos não declarados).
+  app.useGlobalPipes(
+    new ValidationPipe({
+      transform: true,
+      whitelist: process.env.VALIDATION_WHITELIST === 'true',
+    }),
+  );
 
   const port = process.env.PORT || 3000;
   await app.listen(port, '0.0.0.0');
 
-  console.log(`Servidor passando por aqui para mostrar que está`);
-  console.log(`Servidor rodando na porta ${port}`);
+  logger.log(`Servidor rodando na porta ${port} | AUTH_MODE=${process.env.AUTH_MODE || 'permissive'}`);
 }
 bootstrap();

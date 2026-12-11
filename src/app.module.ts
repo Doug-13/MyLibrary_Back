@@ -14,12 +14,14 @@ import { ChallengesModule } from './challenges/challenges.module';
 import { CommunitiesModule } from './communities/communities.module';
 import { BadgesModule } from './badges/badges.module';
 import { ReadingJournalModule } from './readingjournal/readingjournal.module';
+import { AuthModule } from './auth/auth.module';
 
 dotenv.config();
 
 @Module({
   imports: [
     MongooseModule.forRoot(process.env.MONGO_URI!),
+    AuthModule,
     UsersModule,
     BooksModule,
     LoansModule,
@@ -34,4 +36,4 @@ dotenv.config();
     ReadingJournalModule,
   ],
 })
-export class AppModule {}
+export class AppModule {}

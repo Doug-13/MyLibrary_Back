@@ -10,7 +10,10 @@ import {
   HttpException,
   HttpStatus,
   InternalServerErrorException,
+  ForbiddenException,
+  Req,
 } from '@nestjs/common';
+import { AdminOnly } from '../auth/decorators';
 import { BooksService } from './books.service';
 import { Book } from './schema/books.schema';
 import { CreateBooksDTO } from './dto/create-book.dto';
@@ -20,7 +23,18 @@ import { UpdateBookDto } from './dto/update-book.dto';
 export class BooksController {
   constructor(private readonly booksService: BooksService) {}
 
-  /** GET /books */
+  /** Só o dono do livro pode alterar/excluir (quando o pedido vem autenticado). */
+  private async assertOwner(req: any, bookId: string) {
+    const me = req.user?.id;
+    if (!me) return; // AUTH_MODE=permissive e app antigo sem token
+    const book: any = await this.booksService.findOne(bookId);
+    if (String(book.owner_id) !== String(me)) {
+      throw new ForbiddenException('Este livro não é seu');
+    }
+  }
+
+  /** GET /books (lista geral: só admin) */
+  @AdminOnly()
   @Get()
   async getAllBooks(): Promise<Book[]> {
     try {
@@ -118,13 +132,19 @@ export class BooksController {
 
   /** PUT /books/:id */
   @Put(':id')
-  async updateBook(@Param('id') id: string, @Body() updateBookDto: UpdateBookDto): Promise<Book> {
+  async updateBook(
+    @Param('id') id: string,
+    @Body() updateBookDto: UpdateBookDto,
+    @Req() req: any,
+  ): Promise<Book> {
+    await this.assertOwner(req, id);
     return this.booksService.updateBook(id, updateBookDto);
   }
 
   /** DELETE /books/:id */
   @Delete(':id')
-  async deleteBook(@Param('id') id: string): Promise<Book> {
+  async deleteBook(@Param('id') id: string, @Req() req: any): Promise<Book> {
+    await this.assertOwner(req, id);
     return this.booksService.deleteBook(id);
   }
 }
