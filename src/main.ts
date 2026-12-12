@@ -3,10 +3,13 @@ dotenv.config();
 
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Import do Goodreads manda o CSV no corpo (padrão do Express é 100 KB).
+  app.useBodyParser('json', { limit: process.env.JSON_BODY_LIMIT || '6mb' });
   const logger = new Logger('Bootstrap');
 
   // App mobile não precisa de CORS. Libere origens web só se precisar (ex.: painel admin).

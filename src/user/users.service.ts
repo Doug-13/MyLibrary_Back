@@ -19,6 +19,25 @@ import {
 import { Users, UserDocument } from './schema/users.schema';
 import { Connections } from '../connections/schema/connections.schema';
 
+// Campos controlados pelo servidor: o PATCH do perfil não pode alterá-los
+// (ex.: inflar referral_count para ganhar XP).
+const PROTECTED_FIELDS = [
+  'referral_code',
+  'referred_by',
+  'referred_at',
+  'referral_count',
+  'engagement',
+  'ai_profile',
+  'recommendations_cache',
+  'missing_cache',
+  'idFirebase',
+];
+function stripProtected<T extends Record<string, any>>(dto: T): T {
+  const out: any = { ...(dto || {}) };
+  for (const f of PROTECTED_FIELDS) delete out[f];
+  return out;
+}
+
 @Injectable()
 export class UserService {
   constructor(
@@ -174,7 +193,7 @@ export class UserService {
   // ============================================================
   async updateByFirebaseId(idFirebase: string, dto: Partial<CreateUserDTO>) {
     const user = await this.userModel
-      .findOneAndUpdate({ idFirebase }, { $set: dto }, { new: true })
+      .findOneAndUpdate({ idFirebase }, { $set: stripProtected(dto) }, { new: true })
       .exec();
 
     if (!user) {
@@ -217,7 +236,7 @@ export class UserService {
   // ============================================================
   async updateByMongoId(userId: string, dto: Partial<CreateUserDTO>) {
     const user = await this.userModel
-      .findByIdAndUpdate(userId, { $set: dto }, { new: true })
+      .findByIdAndUpdate(userId, { $set: stripProtected(dto) }, { new: true })
       .exec();
 
     if (!user) throw new NotFoundException(`User ${userId} not found`);
@@ -385,7 +404,6 @@ export class UserService {
         _id: id,
         nome_completo: u.nome_completo ?? '',
         username: u.username,
-        email: u.email,
         foto_perfil: u.foto_perfil,
         visibilidade_biblioteca: u.visibilidade_biblioteca,
         generos_favoritos: u.generos_favoritos ?? [],

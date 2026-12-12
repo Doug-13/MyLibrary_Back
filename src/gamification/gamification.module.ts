@@ -14,6 +14,7 @@ import { Loan, LoanSchema } from '../loans/schemas/loan.schema/loan.schema';
 import { Connections, ConnectionsSchema } from '../connections/schema/connections.schema';
 
 import { BadgesModule } from '../badges/badges.module';
+import { ReadingProgress, ReadingProgressSchema } from '../reading-progress/schemas/reading-progress.schema';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { BadgesModule } from '../badges/badges.module';
       { name: Book.name, schema: BookSchema },
       { name: Loan.name, schema: LoanSchema },
       { name: Connections.name, schema: ConnectionsSchema },
+      { name: ReadingProgress.name, schema: ReadingProgressSchema },
     ]),
     forwardRef(() => BadgesModule), // <- obrigatório
   ],

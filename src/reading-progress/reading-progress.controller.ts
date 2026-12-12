@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Req } from '@nestjs/common';
 import { ReadingProgressService } from './reading-progress.service';
 import { UpdateReadingProgressDto } from './dto/update-reading-progress.dto';
 
@@ -12,8 +12,9 @@ export class ReadingProgressController {
   async updateProgress(
     @Param('bookId') bookId: string,
     @Body() dto: UpdateReadingProgressDto,
+    @Req() req: any,
   ) {
-    return this.readingProgressService.updateBookReadingProgress(bookId, dto);
+    return this.readingProgressService.updateBookReadingProgress(bookId, dto, req.user?.id);
   }
 
   @Get('book/:bookId')

@@ -15,6 +15,7 @@ import { CommunitiesModule } from './communities/communities.module';
 import { BadgesModule } from './badges/badges.module';
 import { ReadingJournalModule } from './readingjournal/readingjournal.module';
 import { AuthModule } from './auth/auth.module';
+import { EngagementModule } from './engagement/engagement.module';
 
 dotenv.config();
 
@@ -34,6 +35,7 @@ dotenv.config();
     CommunitiesModule,
     BadgesModule,
     ReadingJournalModule,
+    EngagementModule,
   ],
 })
-export class AppModule {}
+export class AppModule {}
