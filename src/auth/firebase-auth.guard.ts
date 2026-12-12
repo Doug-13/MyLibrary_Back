@@ -38,6 +38,7 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 export class FirebaseAuthGuard implements CanActivate {
   private readonly logger = new Logger(FirebaseAuthGuard.name);
   private readonly cache = new Map<string, { id: string | null; exp: number }>();
+  private warnedNoCredential = false;
 
   constructor(
     private readonly reflector: Reflector,
@@ -71,7 +72,19 @@ export class FirebaseAuthGuard implements CanActivate {
     }
 
     const fb = getFirebaseAdmin();
-    if (!fb) throw new UnauthorizedException('Autenticação indisponível');
+    if (!fb) {
+      // Sem credencial do Firebase (ex.: back rodando local sem FIREBASE_SERVICE_ACCOUNT_*).
+      // No modo permissivo trata como pedido sem token, para não derrubar o app inteiro.
+      if (isAdmin || this.enforce) throw new UnauthorizedException('Autenticação indisponível');
+      if (!this.warnedNoCredential) {
+        this.warnedNoCredential = true;
+        this.logger.warn(
+          'Sem credencial do Firebase: tokens NÃO estão sendo validados (AUTH_MODE=permissive). ' +
+            'Configure FIREBASE_SERVICE_ACCOUNT_PATH ou FIREBASE_SERVICE_ACCOUNT_JSON.',
+        );
+      }
+      return true;
+    }
 
     let decoded: { uid: string; email?: string };
     try {

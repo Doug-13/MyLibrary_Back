@@ -3,8 +3,9 @@ import { Reflector } from '@nestjs/core';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 
 const verifyIdToken = jest.fn();
+let mockNoCredential = false;
 jest.mock('./firebase-admin', () => ({
-  getFirebaseAdmin: () => ({ auth: () => ({ verifyIdToken }) }),
+  getFirebaseAdmin: () => (mockNoCredential ? null : { auth: () => ({ verifyIdToken }) }),
 }));
 
 const ME = '64b000000000000000000001';
@@ -38,6 +39,7 @@ const auth = { authorization: 'Bearer tok' };
 describe('FirebaseAuthGuard', () => {
   beforeEach(() => {
     verifyIdToken.mockReset().mockResolvedValue({ uid: 'uid-me', email: 'a@b.c' });
+    mockNoCredential = false;
     delete process.env.AUTH_MODE;
     process.env.ADMIN_UIDS = 'uid-admin';
   });
@@ -84,6 +86,20 @@ describe('FirebaseAuthGuard', () => {
     doc = { _id: ME };
     const { c } = ctx({ headers: auth, method: 'POST', body: { owner_id: ME } });
     await expect(guard.canActivate(c)).resolves.toBe(true);
+  });
+
+  it('sem credencial do Firebase, modo permissivo deixa passar pedido com token', async () => {
+    mockNoCredential = true;
+    const { c, req } = ctx({ headers: auth });
+    await expect(makeGuard().canActivate(c)).resolves.toBe(true);
+    expect(req.user).toBeUndefined();
+  });
+
+  it('sem credencial do Firebase, modo enforce responde 401', async () => {
+    mockNoCredential = true;
+    process.env.AUTH_MODE = 'enforce';
+    const { c } = ctx({ headers: auth });
+    await expect(makeGuard().canActivate(c)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('aceita o próprio userId no body', async () => {
