@@ -69,6 +69,23 @@ export class RecommendationsController {
     }
   }
 
+  // GET /recommendations/user/:userId/community?limit=20
+  // "Populares no MyLibrary": não usa o Google Books, responde rápido.
+  @Get('user/:userId/community')
+  async getCommunity(
+    @Param('userId') userId: string,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+  ) {
+    const safeLimit = Math.min(Math.max(limit || 20, 5), 50);
+    try {
+      return await this.facade.getCommunityPopularForUser(userId, safeLimit);
+    } catch (e: any) {
+      if (e?.getStatus?.()) throw e;
+      this.logger.error(`getCommunity FAIL msg=${e?.message}`, e?.stack);
+      throw new InternalServerErrorException('Falha ao carregar populares.');
+    }
+  }
+
   // GET /recommendations/user/:userId/missing (opcional)
   @Get('user/:userId/missing')
   async getMissing(@Param('userId') userId: string, @Headers('x-request-id') reqId?: string) {

@@ -1,6 +1,7 @@
 // src/recommendations/recommendations.service.ts
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { GoogleBooksService } from './google-books.service';
+import { STARTER_GENRES_PT, subjectsForGenre } from './genre-subjects';
 
 type OwnedBook = {
   title?: string;
@@ -65,14 +66,17 @@ function cacheValid(updatedAtISO?: string, hours = 24) {
   return diffH < hours;
 }
 
-function libraryFingerprint(books: OwnedBook[]) {
+function libraryFingerprint(books: OwnedBook[], favoriteGenres: string[] = []) {
   const len = books?.length || 0;
   let max = 0;
   for (const b of books || []) {
     const t = new Date((b.updatedAt as any) || (b.createdAt as any) || 0).getTime();
     if (t > max) max = t;
   }
-  return `${len}-${max}`;
+  // ✅ gêneros favoritos entram na impressão digital: trocou os gêneros
+  // (ex.: onboarding), o cache de indicações é refeito na hora.
+  const g = [...(favoriteGenres || [])].map((x) => norm(String(x))).sort().join(',');
+  return g ? `${len}-${max}-g:${g}` : `${len}-${max}`;
 }
 
 function safeFirst<T>(arr?: T[]): T | undefined {
@@ -244,7 +248,7 @@ export class RecommendationsService {
   async fromOwnedBooks(user: any, ownedBooks: OwnedBook[], options?: RecoOptions) {
     const lang = resolveUserLang(user, 'pt');
     const cacheHours = Number(process.env.RECO_CACHE_HOURS || 24);
-    const fp = libraryFingerprint(ownedBooks);
+    const fp = libraryFingerprint(ownedBooks, user?.generos_favoritos);
 
     const limit = clamp(Number(options?.limit ?? 30), 1, 60);
 
@@ -265,6 +269,15 @@ export class RecommendationsService {
     }
 
     const features = this.buildFeatures(user, ownedBooks);
+
+    // ✅ Usuário novo (sem livros e sem gêneros): usa gêneros “de vitrine”
+    // para não devolver erro/lista vazia logo na primeira abertura do app.
+    const coldStart =
+      !features.topGenres.length && !features.topAuthors.length && !features.topCategories.length;
+    if (coldStart) {
+      features.topGenres = [...STARTER_GENRES_PT];
+      (features as any).coldStart = true;
+    }
 
     const candidates = await this.fetchCandidatesDeep(features, lang);
 
@@ -323,7 +336,8 @@ export class RecommendationsService {
 
     const profile = {
       headline: this.makeHeadline(user, features),
-      topGenres: features.topGenres,
+      coldStart,
+      topGenres: coldStart ? [] : features.topGenres,
       topAuthors: features.topAuthors,
       topCategories: features.topCategories,
       language: lang,
@@ -457,7 +471,11 @@ export class RecommendationsService {
     const topAuthors = (features.topAuthors || []).slice(0, 4);
     const extraTopics = this.complementTopics(features.topGenres || [], lang);
 
-    for (const g of topGenres) queries.push(`subject:"${g}"`);
+    // ✅ gênero em PT -> assunto em inglês do Google (ex.: Fantasia -> Fantasy)
+    for (const g of topGenres) {
+      const subs = subjectsForGenre(g);
+      queries.push(`subject:"${subs[1] || subs[0]}"`);
+    }
     for (const c of topCats) queries.push(`subject:"${c}"`);
     for (const a of topAuthors) queries.push(`inauthor:"${a}"`);
 
@@ -555,7 +573,8 @@ export class RecommendationsService {
         let score = 0;
 
         for (const g of features.topGenres || []) {
-          if (categories.some((c: string) => norm(c).includes(norm(g)))) score += 0.25;
+          const subs = subjectsForGenre(g).map(norm);
+          if (categories.some((c: string) => subs.some((s) => norm(c).includes(s)))) score += 0.25;
         }
 
         for (const c of features.topCategories || []) {
@@ -628,13 +647,20 @@ export class RecommendationsService {
   }
 
   private makeReason(features: any, authors: string[], categories: string[]) {
+    if (features?.coldStart) {
+      const g = (features.topGenres || []).find((x: string) =>
+        (categories || []).some((c) => subjectsForGenre(x).some((s) => norm(c).includes(norm(s)))),
+      );
+      return g ? `Bem avaliado em ${g}. Um bom começo para sua estante.` : 'Bem avaliado por leitores. Um bom começo para sua estante.';
+    }
+
     const aMatch = (features.topAuthors || []).find((a: string) =>
       (authors || []).some((x) => norm(x) === norm(a)),
     );
     if (aMatch) return `Você já lê ${aMatch}. Esse livro mantém o mesmo estilo/autoria.`;
 
     const gMatch = (features.topGenres || []).find((g: string) =>
-      (categories || []).some((c) => norm(c).includes(norm(g))),
+      (categories || []).some((c) => subjectsForGenre(g).some((s) => norm(c).includes(norm(s)))),
     );
     if (gMatch) return `Sugestão alinhada ao seu gosto por ${gMatch}.`;
 
@@ -642,6 +668,7 @@ export class RecommendationsService {
   }
 
   private makeHeadline(user: any, features: any) {
+    if (features?.coldStart) return 'Livros populares para começar';
     const g1 = features.topGenres?.[0];
     if (g1) return `Leitor(a) com preferência por ${g1}`;
     if (user?.sobremim) return 'Sugestões baseadas no seu perfil';
