@@ -32,6 +32,13 @@ export class EngagementController {
     return this.engagement.getHome(userId);
   }
 
+  // GET /engagement/:userId/similar-readers?limit=20
+  @Get(':userId/similar-readers')
+  async similarReaders(@Param('userId') userId: string, @Query('limit') limit: string, @Req() req: any) {
+    this.assertSelf(req, userId);
+    return this.engagement.getSimilarReaders(userId, Number(limit) || 20);
+  }
+
   // POST /engagement/:userId/goal { target }
   @Post(':userId/goal')
   async goal(@Param('userId') userId: string, @Body() body: { target: number }) {
