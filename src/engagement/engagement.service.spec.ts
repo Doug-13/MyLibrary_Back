@@ -121,3 +121,69 @@ describe('Pushes de reengajamento', () => {
     expect(plan?.screen).toBe('InviteFriends');
   });
 });
+
+describe('Leitores parecidos', () => {
+  const me = ID(10);
+  const ana = ID(11);
+  const beto = ID(12);
+  const caio = ID(13);
+
+  function build(opts: { myGenres?: string[]; myBooks?: any[]; following?: string[] }) {
+    const users: any[] = [
+      { _id: me, generos_favoritos: opts.myGenres || [] },
+      { _id: ana, nome_completo: 'Ana', generos_favoritos: ['Fantasia'] },
+      { _id: beto, nome_completo: 'Beto', generos_favoritos: ['Negócios'] },
+      { _id: caio, nome_completo: 'Caio', generos_favoritos: [] },
+    ];
+    const shelves = [
+      { _id: ana, count: 3, titles: [{ t: 'Duna', a: 'Frank Herbert' }], genres: ['Ficção científica'], covers: ['http://x/1.jpg'] },
+      { _id: caio, count: 40, titles: [{ t: 'Outro', a: 'Fulano' }], genres: ['Romance'], covers: [] },
+    ];
+    const userModel: any = {
+      findById: (id: string) => chain(users.find((u) => u._id === id)),
+      find: (q: any) => {
+        let list = users;
+        if (q?._id?.$in) list = users.filter((u) => q._id.$in.includes(u._id));
+        if (q?.generos_favoritos?.$in) list = users.filter((u) => (u.generos_favoritos || []).some((g: string) => q.generos_favoritos.$in.includes(g)));
+        const c = chain(list);
+        c.limit = () => c;
+        return c;
+      },
+    };
+    const bookModel: any = {
+      find: () => chain(opts.myBooks || []),
+      aggregate: (pipe: any[]) => {
+        const nin = pipe[0].$match.owner_id.$nin;
+        return { exec: () => Promise.resolve(shelves.filter((s) => !nin.includes(s._id))) };
+      },
+    };
+    const connectionModel: any = {
+      find: (q: any) => chain(q.follower === me ? (opts.following || []).map((f) => ({ following: f })) : []),
+    };
+    return new EngagementService(userModel, bookModel, connectionModel, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+  }
+
+  it('prioriza livro e gênero em comum e explica o motivo', async () => {
+    const svc = build({ myGenres: ['Fantasia'], myBooks: [{ title: 'Duna', author: 'Frank Herbert', genre: 'Ficção científica' }] });
+    const out = await svc.getSimilarReaders(me, 10);
+    expect(out.coldStart).toBe(false);
+    expect(out.items[0]._id).toBe(ana);
+    expect(out.items[0].reason).toContain('Duna');
+    expect(out.items[0].covers[0]).toBe('https://x/1.jpg');
+    expect(out.items.find((i: any) => i._id === me)).toBeUndefined();
+  });
+
+  it('conta nova sem gosto definido recebe leitores ativos', async () => {
+    const svc = build({});
+    const out = await svc.getSimilarReaders(me, 10);
+    expect(out.coldStart).toBe(true);
+    expect(out.items[0]._id).toBe(caio); // estante maior
+    expect(out.items[0].reason).toMatch(/Leitor ativo/);
+  });
+
+  it('não sugere quem eu já sigo', async () => {
+    const svc = build({ myGenres: ['Fantasia'], following: [ana] });
+    const out = await svc.getSimilarReaders(me, 10);
+    expect(out.items.map((i: any) => i._id)).not.toContain(ana);
+  });
+});

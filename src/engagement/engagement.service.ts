@@ -180,6 +180,166 @@ export class EngagementService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  // ───────────────────────── leitores parecidos ─────────────────────────
+  /**
+   * Sugestões de amizade por gosto de leitura. Compara:
+   *  - livros em comum (mesmo título + autor)  -> peso 8
+   *  - autores em comum                         -> peso 4
+   *  - gêneros em comum (favoritos e estante)   -> peso 3
+   *  - amigo de amigo                           -> peso 5
+   * Dos outros leitores só olha livros PÚBLICOS (não revela estante privada).
+   * Conta nova sem gosto definido recebe os leitores mais ativos.
+   */
+  async getSimilarReaders(userId: string, limit = 20) {
+    const me: any = await this.userModel.findById(userId).select({ generos_favoritos: 1 }).lean();
+    if (!me) throw new NotFoundException('Usuário não encontrado');
+    const lim = Math.max(1, Math.min(Number(limit) || 20, 50));
+
+    const [myBooks, following, followers] = await Promise.all([
+      this.bookModel.find({ owner_id: String(userId) }).select({ title: 1, author: 1, genre: 1 }).lean(),
+      this.connectionModel.find({ follower: userId }).select({ following: 1 }).lean(),
+      this.connectionModel.find({ following: userId }).select({ follower: 1 }).lean(),
+    ]);
+
+    const excluded = new Set<string>([
+      String(userId),
+      ...following.map((c: any) => String(c.following)),
+      ...followers.map((c: any) => String(c.follower)),
+    ]);
+
+    const valid = (v: string) => !!v && v !== 'outro' && v !== 'outros' && v !== 'autor desconhecido';
+    const myGenres = new Map<string, string>(); // norm -> label
+    for (const g of me.generos_favoritos || []) if (valid(norm(g))) myGenres.set(norm(g), g);
+    for (const b of myBooks) if (valid(norm(String(b.genre || "")))) myGenres.set(norm(String(b.genre || "")), String(b.genre || ""));
+    const myAuthors = new Map<string, string>();
+    for (const b of myBooks) if (valid(norm(b.author))) myAuthors.set(norm(b.author), b.author);
+    const myKeys = new Set(myBooks.map((b: any) => `${norm(b.title)}|${norm(b.author)}`));
+    const coldStart = !myGenres.size && !myAuthors.size;
+
+    // amigo de amigo (quem as pessoas que eu sigo seguem)
+    const followingIds = following.map((c: any) => c.following);
+    const foafRows = followingIds.length
+      ? await this.connectionModel.find({ follower: { $in: followingIds } }).select({ following: 1 }).lean()
+      : [];
+    const foaf = new Map<string, number>();
+    for (const r of foafRows as any[]) {
+      const id = String(r.following);
+      if (!excluded.has(id)) foaf.set(id, (foaf.get(id) || 0) + 1);
+    }
+
+    // estantes públicas dos outros leitores, agrupadas por dono
+    const shelves: any[] = await this.bookModel
+      .aggregate([
+        { $match: { visibility: 'public', owner_id: { $nin: [...excluded] } } },
+        { $sort: { createdAt: -1 } },
+        {
+          $group: {
+            _id: '$owner_id',
+            count: { $sum: 1 },
+            titles: { $push: { t: '$title', a: '$author' } },
+            genres: { $addToSet: '$genre' },
+            covers: { $push: '$image_url' },
+            last: { $max: '$createdAt' },
+          },
+        },
+        { $sort: { count: -1 } },
+        { $limit: 800 },
+      ])
+      .exec();
+    const shelfByOwner = new Map<string, any>(shelves.map((s) => [String(s._id), s]));
+
+    // candidatos: quem tem estante pública + quem tem gênero favorito em comum + amigos de amigos
+    const favLabels = [...(me.generos_favoritos || [])];
+    const byGenre: any[] = favLabels.length
+      ? await this.userModel
+          .find({ generos_favoritos: { $in: favLabels } })
+          .select({ _id: 1 })
+          .limit(300)
+          .lean()
+      : [];
+    const candidateIds = new Set<string>([
+      ...shelves.map((s) => String(s._id)),
+      ...byGenre.map((u: any) => String(u._id)),
+      ...foaf.keys(),
+    ]);
+    for (const id of excluded) candidateIds.delete(id);
+    const ids = [...candidateIds].filter((id) => /^[a-f0-9]{24}$/i.test(id)).slice(0, 1000);
+    if (!ids.length) return { coldStart, items: [] };
+
+    const users: any[] = await this.userModel
+      .find({ _id: { $in: ids } })
+      .select({ nome_completo: 1, username: 1, foto_perfil: 1, generos_favoritos: 1, visibilidade_biblioteca: 1 })
+      .lean();
+
+    const items = users.map((u) => {
+      const id = String(u._id);
+      const shelf = shelfByOwner.get(id);
+      const theirGenres = new Map<string, string>();
+      for (const g of u.generos_favoritos || []) if (valid(norm(g))) theirGenres.set(norm(g), g);
+      for (const g of shelf?.genres || []) if (valid(norm(g))) theirGenres.set(norm(g), g);
+
+      const sharedGenres = [...theirGenres.keys()].filter((g) => myGenres.has(g)).map((g) => myGenres.get(g)!);
+      const authorSet = new Set<string>();
+      const sharedAuthors: string[] = [];
+      let sharedBooks = 0;
+      const sampleShared: string[] = [];
+      for (const t of shelf?.titles || []) {
+        const a = norm(t.a);
+        if (myKeys.has(`${norm(t.t)}|${a}`)) {
+          sharedBooks++;
+          if (sampleShared.length < 2) sampleShared.push(t.t);
+        }
+        if (myAuthors.has(a) && !authorSet.has(a)) {
+          authorSet.add(a);
+          sharedAuthors.push(myAuthors.get(a)!);
+        }
+      }
+      const mutual = foaf.get(id) || 0;
+      const booksCount = Number(shelf?.count || 0);
+
+      const score =
+        sharedBooks * 8 +
+        sharedAuthors.length * 4 +
+        sharedGenres.length * 3 +
+        mutual * 5 +
+        Math.min(3, Math.log10(booksCount + 1) * 1.5) + // um pouco de peso para estantes cheias
+        (u.foto_perfil ? 0.5 : 0);
+
+      const parts: string[] = [];
+      if (sharedBooks) parts.push(sharedBooks === 1 ? `Também tem "${sampleShared[0]}"` : `${sharedBooks} livros em comum`);
+      if (sharedAuthors.length && parts.length < 2) parts.push(`Lê ${sharedAuthors.slice(0, 2).join(' e ')}`);
+      if (sharedGenres.length && parts.length < 2) parts.push(`Curte ${sharedGenres.slice(0, 2).join(' e ')}`);
+      if (mutual && parts.length < 2) parts.push(`${mutual} amigo${mutual > 1 ? 's' : ''} em comum`);
+      if (!parts.length) parts.push(booksCount ? `Leitor ativo · ${booksCount} livros na estante` : 'Novo no MyLibrary');
+
+      const covers = (shelf?.covers || []).filter((c: string) => c && String(c).trim()).slice(0, 3)
+        .map((c: string) => String(c).replace('http://', 'https://'));
+
+      return {
+        _id: id,
+        nome_completo: u.nome_completo || u.username || 'Leitor',
+        username: u.username,
+        foto_perfil: u.foto_perfil || '',
+        visibilidade_biblioteca: u.visibilidade_biblioteca,
+        generos_favoritos: (u.generos_favoritos || []).slice(0, 5),
+        sharedGenres,
+        sharedAuthors: sharedAuthors.slice(0, 3),
+        sharedBooks,
+        mutualFollowingCount: mutual,
+        booksCount,
+        covers,
+        reason: parts.join(' · '),
+        score: Number(score.toFixed(2)),
+        isFollowing: false,
+      };
+    });
+
+    items.sort((a, b) => b.score - a.score || b.booksCount - a.booksCount);
+    // conta nova: sem afinidade, mostra leitores ativos (com estante) primeiro
+    const out = coldStart ? items.filter((i) => i.booksCount > 0).concat(items.filter((i) => !i.booksCount)) : items;
+    return { coldStart, items: out.slice(0, lim) };
+  }
+
   // ───────────────────────── meta anual ─────────────────────────
   async setGoal(userId: string, target: number) {
     const t = Math.round(Number(target));
