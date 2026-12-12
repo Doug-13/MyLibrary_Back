@@ -158,6 +158,13 @@ export class UserService {
       notifications: dto.notifications ?? defaultNotifications,
     };
 
+    // O MongoDB não aceita o mesmo campo em $set e $setOnInsert
+    // ("Updating the path 'nome_completo' would create a conflict").
+    // Tira do $setOnInsert tudo o que já vai no $set.
+    for (const key of Object.keys(update)) {
+      delete (setOnInsert as Record<string, unknown>)[key];
+    }
+
     const user = await this.userModel
       .findOneAndUpdate(
         { idFirebase },
