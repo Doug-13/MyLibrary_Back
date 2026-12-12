@@ -11,6 +11,13 @@ import { Book } from '../books/schema/books.schema';
 import { Loan } from '../loans/schemas/loan.schema/loan.schema';
 import { Connections } from '../connections/schema/connections.schema';
 import { BadgesService } from '../badges/badges.service';
+import { ReadingProgress } from '../reading-progress/schemas/reading-progress.schema';
+import { computeStreak } from './streak';
+
+// XP por convite: quem convida ganha REFERRAL_XP por amigo que entrou;
+// quem foi convidado ganha REFERRED_XP uma vez.
+export const REFERRAL_XP = 50;
+export const REFERRED_XP = 25;
 
 type RankingPeriod = 'weekly' | 'monthly' | 'all';
 
@@ -56,7 +63,20 @@ export class GamificationService {
 
     @Inject(forwardRef(() => BadgesService))
     private readonly badgesService: BadgesService,
+
+    @InjectModel(ReadingProgress.name)
+    private readonly readingProgressModel: Model<ReadingProgress>,
   ) {}
+
+  /** Sequência de leitura a partir dos registros de páginas (últimos 400 dias). */
+  async getStreak(userId: string) {
+    const since = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000);
+    const rows = await this.readingProgressModel
+      .find({ userId: String(userId), readAt: { $gte: since }, pagesRead: { $gt: 0 } })
+      .select({ readAt: 1 })
+      .lean();
+    return computeStreak(rows.map((r: any) => r.readAt));
+  }
 
   async rebuildUserStats(userId: string) {
     const books = await this.bookModel.find({ owner_id: userId }).lean();
@@ -95,13 +115,27 @@ export class GamificationService {
 
     const friendsCount = followingCount;
 
+    const me: any = await this.userModel
+      .findById(userId)
+      .select({ referral_count: 1, referred_by: 1 })
+      .lean()
+      .catch(() => null);
+    const referralCount = Number(me?.referral_count || 0);
+    const wasReferred = !!me?.referred_by;
+
+    // ✅ antes o streak nunca era calculado (ficava sempre 0 e os selos de
+    // constância nunca liberavam)
+    const streak = await this.getStreak(userId);
+
     const totalPoints =
       booksAdded * 5 +
       booksCompleted * 30 +
       Math.floor(pagesRead / 10) +
       completedLoansCount * 15 +
       friendsCount * 5 +
-      completedChallenges * 25;
+      completedChallenges * 25 +
+      referralCount * REFERRAL_XP +
+      (wasReferred ? REFERRED_XP : 0);
 
     const stats = await this.userStatsModel.findOneAndUpdate(
       { userId },
@@ -115,6 +149,9 @@ export class GamificationService {
         completedLoansCount,
         friendsCount,
         challengesCompleted: completedChallenges,
+        currentStreak: streak.current,
+        longestStreak: streak.longest,
+        lastReadingDate: streak.lastReadingDay ? new Date(`${streak.lastReadingDay}T12:00:00Z`) : null,
         updatedAt: new Date(),
       },
       {

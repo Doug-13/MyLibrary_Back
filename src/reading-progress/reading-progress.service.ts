@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   Inject,
   forwardRef,
 } from '@nestjs/common';
@@ -32,11 +33,17 @@ export class ReadingProgressService {
   async updateBookReadingProgress(
     bookId: string,
     dto: UpdateReadingProgressDto,
+    requesterId?: string,
   ) {
     const book = await this.bookModel.findById(bookId).exec();
 
     if (!book) {
       throw new NotFoundException('Livro não encontrado.');
+    }
+
+    // Com token, só o dono do livro registra progresso (sem token: app antigo, modo permissivo).
+    if (requesterId && String(book.owner_id) !== String(requesterId)) {
+      throw new ForbiddenException('Este livro não é seu.');
     }
 
     const oldPage = Number(book.currentPage || 0);

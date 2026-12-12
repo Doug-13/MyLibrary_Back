@@ -1,0 +1,21 @@
+# Dispara os pushes de reengajamento de hora em hora (9h-21h de Brasília).
+# Também acorda o servidor se a hospedagem desliga por inatividade.
+# Configure em Settings > Secrets and variables > Actions:
+#   API_URL      ex.: https://sua-api.onrender.com
+#   CRON_SECRET  o mesmo valor da variável CRON_SECRET do servidor
+name: engagement-cron
+on:
+  schedule:
+    - cron: '5 12-23,0 * * *' # 9h05 a 21h05 em Brasília (UTC-3)
+  workflow_dispatch: {}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: POST /engagement/run
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$CRON_SECRET" ]; then echo "Secrets API_URL/CRON_SECRET não configurados"; exit 0; fi
+          curl -fsS --retry 3 --retry-delay 20 --max-time 120 -X POST "$API_URL/engagement/run" -H "x-cron-secret: $CRON_SECRET"

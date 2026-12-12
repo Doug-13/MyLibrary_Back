@@ -200,6 +200,12 @@ export class NotificationsService {
           body: ctx.customMessage || `${sender} comentou no seu post em ${community}`,
         };
 
+      case 'referralJoined':
+        return {
+          title: '🎉 Seu convite deu certo',
+          body: ctx.customMessage || `${sender} entrou no MyLibrary com o seu convite!`,
+        };
+
       default:
         return {
           title: 'Bibliotech',

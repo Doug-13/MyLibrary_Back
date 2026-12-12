@@ -21,6 +21,12 @@ const PRIVATE_FIELDS = [
   'expoPushToken',
   'notifications',
   'idFirebase',
+  'referred_by',
+  'referred_at',
+  'engagement',
+  'ai_profile',
+  'recommendations_cache',
+  'missing_cache',
 ];
 
 function toPublicUser(u: any) {

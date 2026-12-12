@@ -50,6 +50,44 @@ export class Users extends Document {
 
   @Prop({ type: String, enum: ['pt-BR', 'en-US'], default: 'pt-BR' })
   language!: 'pt-BR' | 'en-US';
+
+  // ====== Convites (indique um amigo) ======
+  @Prop({ type: String, unique: true, sparse: true, index: true })
+  referral_code?: string;
+
+  /** Mongo _id de quem convidou. */
+  @Prop({ type: String, default: null })
+  referred_by?: string | null;
+
+  @Prop({ type: Date, default: null })
+  referred_at?: Date | null;
+
+  @Prop({ default: 0 })
+  referral_count!: number;
+
+  // ====== Meta anual de leitura ======
+  @Prop({ type: Object, default: null })
+  reading_goal?: { year: number; target: number } | null;
+
+  // ====== Controle dos pushes de reengajamento ======
+  @Prop({ type: Object, default: () => ({}) })
+  engagement?: {
+    last_push_at?: Date;
+    last_push_type?: string;
+    sent?: Record<string, Date>;
+  };
+
+  // ====== Cache das indicações ======
+  // Antes estes campos não existiam no schema e o Mongoose descartava o cache
+  // no save(): toda abertura da Home ia ao Google Books (e batia no limite 429).
+  @Prop({ type: Object, default: undefined })
+  ai_profile?: any;
+
+  @Prop({ type: Object, default: undefined })
+  recommendations_cache?: any;
+
+  @Prop({ type: Object, default: undefined })
+  missing_cache?: any;
 }
 
 export const UserSchema = SchemaFactory.createForClass(Users);
