@@ -7,6 +7,7 @@ import { CreateNotificationDto } from './dto/CreateNotificationDto';
 import { ConnectionsService } from '../connections/connections.service';
 import { PushTokensService } from '../push/push.service';
 import { FcmService } from '../push/fcm.service';
+import { pushT } from '../common/push-i18n';
 
 type RichNotification = {
   _id: any;
@@ -90,126 +91,128 @@ export class NotificationsService {
       communityName?: string;
       customMessage?: string;
     },
+    lang?: string | null,
   ) {
-    const sender    = ctx.senderName     || 'Alguém';
-    const book      = ctx.bookTitle      ? `"${ctx.bookTitle}"`      : 'um livro';
-    const challenge = ctx.challengeTitle ? `"${ctx.challengeTitle}"` : 'um desafio';
-    const community = ctx.communityName  ? `"${ctx.communityName}"` : 'uma comunidade';
+    const T = (pt: string, vars: Record<string, string> = {}) => pushT(lang, pt, vars);
+    const sender    = ctx.senderName     || T('Alguém');
+    const book      = ctx.bookTitle      ? `"${ctx.bookTitle}"`      : T('um livro');
+    const challenge = ctx.challengeTitle ? `"${ctx.challengeTitle}"` : T('um desafio');
+    const community = ctx.communityName  ? `"${ctx.communityName}"` : T('uma comunidade');
 
     switch (messageType) {
       case 'newFollower':
-        return { title: 'Novo seguidor', body: `${sender} começou a te seguir 👋` };
+        return { title: T('Novo seguidor'), body: T('{sender} começou a te seguir 👋', { sender }) };
 
       case 'loanRequest': {
         const body = ctx.bookTitle
-          ? `${sender} tem interesse em "${ctx.bookTitle}"`
-          : `${sender} tem interesse em um dos seus livros 📚`;
-        return { title: 'Interesse em Empréstimo', body };
+          ? T('{sender} tem interesse em "{book}"', { sender, book: String(ctx.bookTitle) })
+          : T('{sender} tem interesse em um dos seus livros 📚', { sender });
+        return { title: T('Interesse em Empréstimo'), body };
       }
 
       case 'loanApproved':
         return {
-          title: 'Empréstimo aprovado',
-          body: `${sender} aprovou o empréstimo de ${book}`,
+          title: T('Empréstimo aprovado'),
+          body: T('{sender} aprovou o empréstimo de {book}', { sender, book }),
         };
 
       case 'returnReminder':
-        return { title: 'Lembrete de devolução', body: `Hora de devolver ${book} ⏰` };
+        return { title: T('Lembrete de devolução'), body: T('Hora de devolver {book} ⏰', { book }) };
 
       case 'challengeInvite':
         return {
-          title: 'Novo convite de desafio',
-          body: ctx.customMessage || `${sender} convidou você para participar de ${challenge}`,
+          title: T('Novo convite de desafio'),
+          body: ctx.customMessage || T('{sender} convidou você para participar de {challenge}', { sender, challenge }),
         };
 
       case 'challengeInviteAccepted':
         return {
-          title: 'Convite aceito',
-          body: ctx.customMessage || `${sender} aceitou participar de ${challenge}`,
+          title: T('Convite aceito'),
+          body: ctx.customMessage || T('{sender} aceitou participar de {challenge}', { sender, challenge }),
         };
 
       case 'challengeInviteDeclined':
         return {
-          title: 'Convite recusado',
-          body: ctx.customMessage || `${sender} recusou participar de ${challenge}`,
+          title: T('Convite recusado'),
+          body: ctx.customMessage || T('{sender} recusou participar de {challenge}', { sender, challenge }),
         };
 
       case 'challengePost':
         return {
-          title: `📖 Novidade em ${challenge}`,
-          body: ctx.customMessage || `${sender} fez uma nova publicação em ${challenge}`,
+          title: T('📖 Novidade em {challenge}', { challenge }),
+          body: ctx.customMessage || T('{sender} fez uma nova publicação em {challenge}', { sender, challenge }),
         };
 
       case 'communityPost':
         return {
-          title: `👥 Novidade em ${community}`,
-          body: ctx.customMessage || `${sender} fez uma nova publicação em ${community}`,
+          title: T('👥 Novidade em {community}', { community }),
+          body: ctx.customMessage || T('{sender} fez uma nova publicação em {community}', { sender, community }),
         };
 
       case 'communityInvite':
         return {
-          title: '👥 Convite para comunidade',
-          body: ctx.customMessage || `${sender} convidou você para participar de ${community}`,
+          title: T('👥 Convite para comunidade'),
+          body: ctx.customMessage || T('{sender} convidou você para participar de {community}', { sender, community }),
         };
 
       case 'communityJoined':
         return {
-          title: '👥 Novo membro',
-          body: ctx.customMessage || `${sender} entrou na comunidade ${community}`,
+          title: T('👥 Novo membro'),
+          body: ctx.customMessage || T('{sender} entrou na comunidade {community}', { sender, community }),
         };
 
       case 'communityJoinRequest':
         return {
-          title: '👥 Solicitação de entrada',
-          body: ctx.customMessage || `${sender} solicitou entrar em ${community}`,
+          title: T('👥 Solicitação de entrada'),
+          body: ctx.customMessage || T('{sender} solicitou entrar em {community}', { sender, community }),
         };
 
       case 'communityJoinApproved':
         return {
-          title: '✅ Solicitação aprovada',
-          body: ctx.customMessage || `Sua entrada em ${community} foi aprovada!`,
+          title: T('✅ Solicitação aprovada'),
+          body: ctx.customMessage || T('Sua entrada em {community} foi aprovada!', { community }),
         };
 
       case 'communityJoinRejected':
         return {
-          title: 'Solicitação recusada',
-          body: ctx.customMessage || `Sua entrada em ${community} não foi aprovada.`,
+          title: T('Solicitação recusada'),
+          body: ctx.customMessage || T('Sua entrada em {community} não foi aprovada.', { community }),
         };
 
       case 'communityModerator':
         return {
-          title: 'Você é moderador! 🎉',
-          body: ctx.customMessage || `${sender} te promoveu a moderador de ${community}`,
+          title: T('Você é moderador! 🎉'),
+          body: ctx.customMessage || T('{sender} te promoveu a moderador de {community}', { sender, community }),
         };
 
       case 'communityModeratorRemoved':
         return {
-          title: 'Moderação removida',
-          body: ctx.customMessage || `Você não é mais moderador de ${community}`,
+          title: T('Moderação removida'),
+          body: ctx.customMessage || T('Você não é mais moderador de {community}', { community }),
         };
 
       case 'communityMemberRemoved':
         return {
-          title: 'Removido da comunidade',
-          body: ctx.customMessage || `Você foi removido de ${community}`,
+          title: T('Removido da comunidade'),
+          body: ctx.customMessage || T('Você foi removido de {community}', { community }),
         };
 
       case 'communityPostComment':
         return {
-          title: '💬 Novo comentário',
-          body: ctx.customMessage || `${sender} comentou no seu post em ${community}`,
+          title: T('💬 Novo comentário'),
+          body: ctx.customMessage || T('{sender} comentou no seu post em {community}', { sender, community }),
         };
 
       case 'referralJoined':
         return {
-          title: '🎉 Seu convite deu certo',
-          body: ctx.customMessage || `${sender} entrou no MyLibrary com o seu convite!`,
+          title: T('🎉 Seu convite deu certo'),
+          body: ctx.customMessage || T('{sender} entrou no MyLibrary com o seu convite!', { sender }),
         };
 
       default:
         return {
           title: 'Bibliotech',
-          body: ctx.customMessage || 'Você tem uma nova notificação',
+          body: ctx.customMessage || T('Você tem uma nova notificação'),
         };
     }
   }
@@ -300,6 +303,19 @@ export class NotificationsService {
     return (n as RichNotification) || null;
   }
 
+  // ─── Idioma do destinatário (para traduzir o push) ───────────────────────
+  private async getRecipientLanguage(recipientId: string): Promise<string | null> {
+    try {
+      if (!Types.ObjectId.isValid(recipientId)) return null;
+      const u: any = await this.notificationModel.db
+        .collection('users')
+        .findOne({ _id: new Types.ObjectId(recipientId) }, { projection: { language: 1 } });
+      return u?.language ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   // ─── Envio de push ────────────────────────────────────────────────────────
   private async sendPush(
     saved: NotificationDocument,
@@ -323,6 +339,7 @@ export class NotificationsService {
       if (!tokens.length) return;
 
       const rich = await this.getRichNotificationById(String(saved._id));
+      const lang = await this.getRecipientLanguage(String(recipient_id));
 
       const txt = this.buildPushText(messageType, {
         senderName:     rich?.senderName     ?? undefined,
@@ -330,7 +347,7 @@ export class NotificationsService {
         challengeTitle: rich?.challengeTitle ?? undefined,
         communityName:  rich?.communityName  ?? undefined,
         customMessage:  message              || undefined,
-      });
+      }, lang);
 
       // ── Determina tela de destino ao tocar na notificação ─────────────────
       let screen   = 'Notifications';

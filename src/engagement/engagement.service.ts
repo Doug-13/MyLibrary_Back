@@ -28,6 +28,7 @@ import { FcmService } from '../push/fcm.service';
 import { PushTokensService } from '../push/push.service';
 import { computeStreak, dayKey, DEFAULT_TZ, localClock } from '../gamification/streak';
 import { parseGoodreads } from './goodreads-csv';
+import { pushT } from '../common/push-i18n';
 
 const DAY = 24 * 60 * 60 * 1000;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sem 0/O/1/I
@@ -421,7 +422,7 @@ export class EngagementService implements OnModuleInit, OnModuleDestroy {
     if (!/^[a-f0-9]{24}$/i.test(userId)) return null;
     const user: any = await this.userModel
       .findById(userId)
-      .select({ nome_completo: 1, notifications: 1, engagement: 1, data_cadastro: 1, generos_favoritos: 1, referral_count: 1 })
+      .select({ nome_completo: 1, language: 1, notifications: 1, engagement: 1, data_cadastro: 1, generos_favoritos: 1, referral_count: 1 })
       .lean();
     if (!user) return null;
     if (user.notifications && user.notifications.push === false) return null;
@@ -436,6 +437,8 @@ export class EngagementService implements OnModuleInit, OnModuleDestroy {
       return t && now.getTime() - t < days * DAY;
     };
 
+    const lang = user.language as string | undefined;
+    const T = (pt: string, vars: Record<string, string | number> = {}) => pushT(lang, pt, vars);
     const first = String(user.nome_completo || '').split(' ')[0] || '';
     const hi = first ? `${first}, ` : '';
 
@@ -451,8 +454,8 @@ export class EngagementService implements OnModuleInit, OnModuleDestroy {
           userId,
           type: 'streak_risk',
           key: 'streak_risk',
-          title: `🔥 ${s.current} dias seguidos!`,
-          body: `${hi}sua sequência de leitura acaba hoje. Leia algumas páginas e registre no app para manter.`,
+          title: T('🔥 {days} dias seguidos!', { days: s.current }),
+          body: T('{hi}sua sequência de leitura acaba hoje. Leia algumas páginas e registre no app para manter.', { hi }),
           screen: 'Home',
         };
       }
@@ -480,8 +483,8 @@ export class EngagementService implements OnModuleInit, OnModuleDestroy {
             key,
             title: `📖 ${b.title}`,
             body: page > 0
-              ? `${hi}você parou na página ${page}. Que tal mais 10 páginas hoje?`
-              : `${hi}que tal começar hoje? 10 páginas já contam para sua sequência.`,
+              ? T('{hi}você parou na página {page}. Que tal mais 10 páginas hoje?', { hi, page })
+              : T('{hi}que tal começar hoje? 10 páginas já contam para sua sequência.', { hi }),
             screen: 'BooksView',
             screenId: String(b._id),
           };
@@ -498,8 +501,8 @@ export class EngagementService implements OnModuleInit, OnModuleDestroy {
         userId,
         type: 'new_no_books',
         key: 'new_no_books',
-        title: g ? `Separamos livros de ${g} para você` : 'Sua estante está esperando 📚',
-        body: 'Toque em uma indicação e em "Quero ler": leva 5 segundos para colocar o primeiro livro na estante.',
+        title: g ? T('Separamos livros de {genre} para você', { genre: g }) : T('Sua estante está esperando 📚'),
+        body: T('Toque em uma indicação e em "Quero ler": leva 5 segundos para colocar o primeiro livro na estante.'),
         screen: 'Home',
       };
     }
@@ -516,8 +519,8 @@ export class EngagementService implements OnModuleInit, OnModuleDestroy {
           userId,
           type: 'weekly_summary',
           key: 'weekly_summary',
-          title: `Sua semana: ${pages} páginas 📈`,
-          body: `${hi}veja seu progresso, seus selos e o ranking entre amigos.`,
+          title: T('Sua semana: {pages} páginas 📈', { pages }),
+          body: T('{hi}veja seu progresso, seus selos e o ranking entre amigos.', { hi }),
           screen: 'Home',
         };
       }
@@ -535,8 +538,8 @@ export class EngagementService implements OnModuleInit, OnModuleDestroy {
         userId,
         type: 'invite_nudge',
         key: 'invite_nudge',
-        title: `Ganhe ${REFERRAL_XP} XP por amigo 🎁`,
-        body: 'Convide quem gosta de ler: vocês passam a se seguir e os dois ganham XP.',
+        title: T('Ganhe {xp} XP por amigo 🎁', { xp: REFERRAL_XP }),
+        body: T('Convide quem gosta de ler: vocês passam a se seguir e os dois ganham XP.'),
         screen: 'InviteFriends',
       };
     }

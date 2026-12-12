@@ -32,6 +32,7 @@ export enum ThemePref {
 export enum LanguagePref {
   PT_BR = 'pt-BR',
   EN_US = 'en-US',
+  ES_ES = 'es-ES',
 }
 
 // ---- Sub-DTO para notificações ----
@@ -90,7 +91,7 @@ export class CreateUserDTO {
 
   @IsOptional()
   @IsEnum(LanguagePref)
-  readonly language?: LanguagePref;         // 'pt-BR' | 'en-US'
+  readonly language?: LanguagePref;         // 'pt-BR' | 'en-US' | 'es-ES'
 
   @IsOptional()
   @ValidateNested()

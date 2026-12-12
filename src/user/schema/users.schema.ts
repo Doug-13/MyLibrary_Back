@@ -48,8 +48,8 @@ export class Users extends Document {
   @Prop({ type: String, enum: ['light', 'dark', 'system'], default: 'system' })
   theme!: 'light' | 'dark' | 'system';
 
-  @Prop({ type: String, enum: ['pt-BR', 'en-US'], default: 'pt-BR' })
-  language!: 'pt-BR' | 'en-US';
+  @Prop({ type: String, enum: ['pt-BR', 'en-US', 'es-ES'], default: 'pt-BR' })
+  language!: 'pt-BR' | 'en-US' | 'es-ES';
 
   // ====== Convites (indique um amigo) ======
   @Prop({ type: String, unique: true, sparse: true, index: true })
