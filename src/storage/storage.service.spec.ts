@@ -75,7 +75,7 @@ describe('StorageService', () => {
   it('lista os avatares com a URL pública', () => {
     const list = svc.listAvatars();
     expect(list.length).toBeGreaterThan(0);
-    expect(list[0]).toEqual({ id: 'gato', url: 'https://files.example.com/avatars/gato.png' });
+    expect(list[0]).toEqual({ id: 'leitora-1', url: 'https://files.example.com/avatars/leitora-1.png' });
   });
 
   it('não apaga avatar compartilhado', async () => {

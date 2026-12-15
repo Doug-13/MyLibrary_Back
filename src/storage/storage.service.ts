@@ -40,6 +40,22 @@ const UPLOAD_URL_TTL_SECONDS = 10 * 60;
  * inclua o id aqui e rode o script de novo.
  */
 export const AVATAR_IDS = [
+  'leitora-1',
+  'leitor-1',
+  'leitora-2',
+  'leitor-2',
+  'leitora-3',
+  'leitor-3',
+  'leitora-4',
+  'leitor-4',
+  'leitora-5',
+  'leitor-5',
+  'leitora-6',
+  'leitor-6',
+  'leitora-7',
+  'leitor-7',
+  'leitora-8',
+  'leitor-8',
   'gato',
   'raposa',
   'coruja',
