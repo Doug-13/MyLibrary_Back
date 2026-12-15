@@ -34,6 +34,26 @@ const PDF_TYPES: Record<string, string> = { 'application/pdf': 'pdf' };
 
 const UPLOAD_URL_TTL_SECONDS = 10 * 60;
 
+/**
+ * Avatares prontos (assets/avatars/<id>.png, enviados ao R2 em avatars/<id>.png
+ * pelo scripts/upload-avatars.ts). Para adicionar um, coloque o PNG na pasta,
+ * inclua o id aqui e rode o script de novo.
+ */
+export const AVATAR_IDS = [
+  'gato',
+  'raposa',
+  'coruja',
+  'urso',
+  'coelho',
+  'panda',
+  'pinguim',
+  'sapo',
+  'cachorro',
+  'coala',
+  'leao',
+  'ratinho',
+] as const;
+
 export interface UploadTarget {
   uploadUrl: string;
   publicUrl: string;
@@ -99,6 +119,15 @@ export class StorageService {
 
   publicUrlFor(key: string) {
     return `${this.publicBase}/${key}`;
+  }
+
+  avatarUrl(id: string) {
+    return this.publicUrlFor(`avatars/${id}.png`);
+  }
+
+  listAvatars() {
+    if (!this.publicBase) return [];
+    return AVATAR_IDS.map((id) => ({ id, url: this.avatarUrl(id) }));
   }
 
   async createUploadUrl(kind: UploadKind, uid: string, contentType: string): Promise<UploadTarget> {

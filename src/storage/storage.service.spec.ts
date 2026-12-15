@@ -71,4 +71,14 @@ describe('StorageService', () => {
     await expect(svc.deleteForUser('../images/users/uid123/a.jpg', 'uid123')).resolves.toEqual({ deleted: false });
     await expect(svc.deleteForUser('outra-pasta/uid123/a.jpg', 'uid123')).resolves.toEqual({ deleted: false });
   });
+
+  it('lista os avatares com a URL pública', () => {
+    const list = svc.listAvatars();
+    expect(list.length).toBeGreaterThan(0);
+    expect(list[0]).toEqual({ id: 'gato', url: 'https://files.example.com/avatars/gato.png' });
+  });
+
+  it('não apaga avatar compartilhado', async () => {
+    await expect(svc.deleteForUser('https://files.example.com/avatars/gato.png', 'uid123')).resolves.toEqual({ deleted: false });
+  });
 });

@@ -1,7 +1,7 @@
 // src/storage/storage.controller.ts
-import { Body, Controller, HttpCode, Post, Req, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, UnauthorizedException } from '@nestjs/common';
 import { IsIn, IsNotEmpty, IsString } from 'class-validator';
-import { AuthUser } from '../auth/decorators';
+import { AuthUser, Public } from '../auth/decorators';
 import { StorageService, UPLOAD_KINDS, UploadKind } from './storage.service';
 
 export class CreateUploadUrlDto {
@@ -29,6 +29,13 @@ function requireUid(req: any): string {
 @Controller('storage')
 export class StorageController {
   constructor(private readonly storage: StorageService) {}
+
+  /** Avatares prontos que o usuário pode escolher como foto de perfil. */
+  @Public()
+  @Get('avatars')
+  avatars() {
+    return this.storage.listAvatars();
+  }
 
   /** Devolve uma URL assinada (PUT, 10 min) para o app enviar o arquivo direto ao R2. */
   @Post('upload-url')
