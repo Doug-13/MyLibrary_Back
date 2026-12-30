@@ -4,6 +4,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Users, UserSchema } from './schema/users.schema';
 import { UserService } from './users.service';
 import { UserController } from './users.controller';
+import { AccountService } from './account.service';
+import { StorageModule } from '../storage/storage.module';
 
 import { ConnectionsModule } from '../connections/connections.module';
 import { BooksModule } from '../books/books.module';
@@ -21,9 +23,10 @@ import { Connections, ConnectionsSchema } from '../connections/schema/connection
 
     forwardRef(() => ConnectionsModule),
     BooksModule,
+    StorageModule,
   ],
   controllers: [UserController],
-  providers: [UserService],
+  providers: [UserService, AccountService],
   exports: [
     UserService,
     // ✅ exporte o mesmo MongooseModule.forFeature (com os dois models)

@@ -10,7 +10,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomBytes } from 'crypto';
 
@@ -207,5 +207,25 @@ export class StorageService {
     await this.s3().send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
     this.logger.log(`Arquivo apagado: ${key}`);
     return { deleted: true };
+  }
+
+  /** Apaga todos os arquivos enviados pelo usuário (exclusão de conta). */
+  async deleteAllForUser(uid: string): Promise<number> {
+    if (!this.configured || !uid || !/^[A-Za-z0-9_-]+$/.test(uid)) return 0;
+    let count = 0;
+    for (const prefix of Object.values(KIND_PREFIX)) {
+      let token: string | undefined;
+      do {
+        const page = await this.s3().send(
+          new ListObjectsV2Command({ Bucket: this.bucket, Prefix: `${prefix}/${uid}/`, ContinuationToken: token }),
+        );
+        for (const { Key } of page.Contents ?? []) {
+          await this.s3().send(new DeleteObjectCommand({ Bucket: this.bucket, Key }));
+          count++;
+        }
+        token = page.NextContinuationToken;
+      } while (token);
+    }
+    return count;
   }
 }

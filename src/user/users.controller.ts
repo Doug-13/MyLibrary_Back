@@ -36,6 +36,7 @@ function toPublicUser(u: any) {
   return obj;
 }
 import { UserService } from './users.service';
+import { AccountService } from './account.service';
 import { ConnectionsService } from '../connections/connections.service';
 import { BooksService } from '../books/books.service';
 import { UpdateUserPrefsDTO, CreateUserDTO } from './dto/users.dto';
@@ -46,6 +47,7 @@ export class UserController {
     private readonly userService: UserService,
     private readonly connectionsService: ConnectionsService,
     private readonly booksService: BooksService,
+    private readonly accountService: AccountService,
   ) { }
 
   /** ============================================================
@@ -197,7 +199,9 @@ export class UserController {
    *  DELETE /users/id/:userId
    *  ============================================================ */
   @Delete('id/:userId')
-  async remove(@Param('userId') userId: string) {
+  async remove(@Param('userId') userId: string, @Req() req: any) {
+    // Com login confirmado, os dados pessoais saem junto. Sem token (app antigo) fica como antes.
+    if (req.user) return this.accountService.deleteAccount(userId);
     return this.userService.removeByMongoId(userId);
   }
 }
