@@ -25,6 +25,6 @@ import { UsersModule } from '../user/users.module';
     OpenLibraryService, // ✅
     CommunityPopularService,
   ],
-  exports: [RecommendationsService, RecommendationsFacadeService],
+  exports: [RecommendationsService, RecommendationsFacadeService, GoogleBooksService],
 })
 export class RecommendationsModule {}

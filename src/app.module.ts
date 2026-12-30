@@ -17,6 +17,7 @@ import { ReadingJournalModule } from './readingjournal/readingjournal.module';
 import { AuthModule } from './auth/auth.module';
 import { EngagementModule } from './engagement/engagement.module';
 import { StorageModule } from './storage/storage.module';
+import { LibrariesModule } from './libraries/libraries.module';
 
 dotenv.config();
 
@@ -38,6 +39,7 @@ dotenv.config();
     ReadingJournalModule,
     EngagementModule,
     StorageModule,
+    LibrariesModule,
   ],
 })
 export class AppModule {}
