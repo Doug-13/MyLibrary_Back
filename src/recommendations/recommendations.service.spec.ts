@@ -59,3 +59,48 @@ describe('RecommendationsService (usuário novo)', () => {
     expect(google.search.mock.calls.some(([a]: any) => a.q.includes('Horror'))).toBe(true);
   });
 });
+
+describe('RecommendationsService (relevância)', () => {
+  const run = async (books: any[], volumes: (q: string) => any[]) => {
+    const google = { search: jest.fn(async ({ q }: any) => volumes(q)) };
+    const svc = new RecommendationsService(google as any);
+    const user: any = { _id: 'u1', generos_favoritos: [], save: jest.fn() };
+    const out = await svc.fromOwnedBooks(user, books, {});
+    return { titles: out.items.map((i: any) => i.title), queries: google.search.mock.calls.map(([a]: any) => a.q), user, svc, google };
+  };
+  const mine = [{ title: 'Sou Nós', author: 'Douglas Gonçalves', genre: 'Outro' }];
+  const plain = { averageRating: undefined, ratingsCount: undefined };
+
+  it('ignora homônimo em coletânea, livro sem capa e livro sem nada em comum', async () => {
+    const { titles, queries } = await run(mine, (q) =>
+      q.startsWith('inauthor')
+        ? [
+            vol('JesusCopy', ['Religion'], { ...plain, authors: ['Douglas Gonçalves'] }),
+            vol('Microbacia', ['Science'], { ...plain, authors: ['A', 'B', 'C', 'D', 'Douglas Gonçalves'] }),
+            vol('SemCapa', ['Religion'], { ...plain, authors: ['Douglas Gonçalves'], imageLinks: undefined }),
+          ]
+        : [vol('Graça', ['Religion'], plain), vol('Reedição', ['Religion'], { ...plain, imageLinks: undefined })],
+    );
+    expect(titles).toEqual(['Livro JesusCopy', 'Livro Graça']);
+    // "Outro" é o valor padrão do cadastro, não um gosto; o assunto veio do autor.
+    expect(queries).toEqual(['inauthor:"Douglas Gonçalves"', 'subject:"Religion"']);
+  });
+
+  it('aceita categoria resumida quando o livro veio da busca pelo gênero', async () => {
+    const { titles } = await run([{ title: 'X', author: 'Y', genre: 'Fantasia' }], (q) => (q.startsWith('subject') ? [vol('Dragões', ['Fiction'], plain)] : []));
+    expect(titles).toEqual(['Livro Dragões']);
+  });
+
+  it('não repete edições do mesmo livro', async () => {
+    const { titles } = await run(mine, () => ['a', 'b'].map((id) => vol(id, ['Religion'], { title: 'JesusCopy', authors: ['Douglas Gonçalves'] })));
+    expect(titles).toEqual(['JesusCopy']);
+  });
+
+  it('refaz a lista guardada pela regra antiga', async () => {
+    const { user, svc, google } = await run(mine, () => [vol('x', ['Religion'], { authors: ['Douglas Gonçalves'] })]);
+    const calls = google.search.mock.calls.length;
+    user.recommendations_cache.libraryFingerprint = user.recommendations_cache.libraryFingerprint.replace(/^v\d+-/, '');
+    await svc.fromOwnedBooks(user, mine, {});
+    expect(google.search.mock.calls.length).toBeGreaterThan(calls);
+  });
+});

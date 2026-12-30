@@ -79,6 +79,22 @@ function libraryFingerprint(books: OwnedBook[], favoriteGenres: string[] = []) {
   return g ? `${len}-${max}-g:${g}` : `${len}-${max}`;
 }
 
+// Valores padrão do cadastro: não dizem nada sobre o gosto da pessoa.
+const EMPTY_GENRES = ['', 'outro', 'outros', 'geral', 'n/a', 'sem genero'];
+const EMPTY_AUTHORS = ['', 'n/a', 'desconhecido', 'autor desconhecido', 'varios autores'];
+const isRealGenre = (g?: string) => !EMPTY_GENRES.includes(norm(String(g || '')));
+const isRealAuthor = (a?: string) => !EMPTY_AUTHORS.includes(norm(String(a || '')));
+
+// Coletâneas com dezenas de autores quase sempre casam por um nome igual, não pelo autor.
+const MAX_COAUTHORS = 4;
+function matchedAuthor(topAuthors: string[] | undefined, authors: string[] | undefined): string | undefined {
+  if (!authors?.length || authors.length > MAX_COAUTHORS) return undefined;
+  return (topAuthors || []).find((a) => authors.some((x) => norm(x) === norm(a)));
+}
+
+// Mude quando a regra de escolha mudar, para refazer as listas já guardadas.
+const RANKING_VERSION = 'v2';
+
 function safeFirst<T>(arr?: T[]): T | undefined {
   return Array.isArray(arr) && arr.length ? arr[0] : undefined;
 }
@@ -248,7 +264,7 @@ export class RecommendationsService {
   async fromOwnedBooks(user: any, ownedBooks: OwnedBook[], options?: RecoOptions) {
     const lang = resolveUserLang(user, 'pt');
     const cacheHours = Number(process.env.RECO_CACHE_HOURS || 24);
-    const fp = libraryFingerprint(ownedBooks, user?.generos_favoritos);
+    const fp = `${RANKING_VERSION}-${libraryFingerprint(ownedBooks, user?.generos_favoritos)}`;
 
     const limit = clamp(Number(options?.limit ?? 30), 1, 60);
 
@@ -257,7 +273,8 @@ export class RecommendationsService {
     if (
       user?.recommendations_cache &&
       user.recommendations_cache.libraryFingerprint === fp &&
-      cacheValid(user.recommendations_cache.updatedAt, cacheHours) &&
+      // Lista montada com o Google limitado vale só 1 hora.
+      cacheValid(user.recommendations_cache.updatedAt, user.recommendations_cache.partial ? 1 : cacheHours) &&
       Array.isArray(user.recommendations_cache.items)
     ) {
       this.logger.log(`fromOwnedBooks cache-hit items=${user.recommendations_cache.items.length}`);
@@ -279,7 +296,7 @@ export class RecommendationsService {
       (features as any).coldStart = true;
     }
 
-    const candidates = await this.fetchCandidatesDeep(features, lang);
+    const { candidates, partial } = await this.fetchCandidatesDeep(features, lang);
 
     // ✅ Se o Google/fornecedor falhou total (ex: 429) e não há candidatos,
     // não sobrescreva o cache com vazio. Degradação: retorna cache anterior.
@@ -349,6 +366,7 @@ export class RecommendationsService {
       items: itemsToStore,
       updatedAt: new Date().toISOString(),
       libraryFingerprint: fp,
+      partial,
     };
 
     if (typeof user.save === 'function') await user.save();
@@ -411,21 +429,21 @@ export class RecommendationsService {
 
     (user.generos_favoritos || []).forEach((g: string) => {
       const gg = String(g || '').trim();
-      if (gg) genreCount.set(gg, (genreCount.get(gg) || 0) + 3);
+      if (isRealGenre(gg)) genreCount.set(gg, (genreCount.get(gg) || 0) + 3);
     });
 
     for (const b of books || []) {
-      if (b.author && b.author !== 'Autor Desconhecido') {
+      if (b.author && isRealAuthor(b.author)) {
         authorCount.set(b.author, (authorCount.get(b.author) || 0) + 1);
       }
 
-      if (b.genre && b.genre !== 'Outros') {
+      if (b.genre && isRealGenre(b.genre)) {
         genreCount.set(b.genre, (genreCount.get(b.genre) || 0) + 1);
       }
 
       (b.categories || []).forEach((c: string) => {
         const cc = String(c || '').trim();
-        if (!cc) return;
+        if (!isRealGenre(cc)) return;
         catCount.set(cc, (catCount.get(cc) || 0) + 1);
       });
     }
@@ -492,9 +510,14 @@ export class RecommendationsService {
     this.logger.log(`fetchCandidatesDeep queries=${uniq.length} lang=${lang} maxResults=${maxResults}`);
 
     const map = new Map<string, any>();
+    // A busca do Google devolve categorias resumidas ("Fiction"), então guardamos
+    // também quem veio de uma busca pelos assuntos da pessoa.
+    const bySubject = new Set<string>();
+    features.bySubject = bySubject;
 
     // ✅ execução controlada (pool pequeno) + stop se bater 429
     const pool = clamp(Number(process.env.RECO_GOOGLE_POOL || 2), 1, 3);
+    let pending = uniq;
     let idx = 0;
     let stop = false;
     let fail429 = 0;
@@ -502,13 +525,15 @@ export class RecommendationsService {
 
     const worker = async () => {
       while (!stop) {
-        const q = uniq[idx++];
+        const q = pending[idx++];
         if (!q) return;
 
         try {
           const arr = await this.google.search({ q, lang, maxResults });
           for (const it of arr || []) {
-            if (it?.id && !map.has(it.id)) map.set(it.id, it);
+            if (!it?.id) continue;
+            if (!map.has(it.id)) map.set(it.id, it);
+            if (q.startsWith('subject:')) bySubject.add(it.id);
           }
         } catch (e: any) {
           const status = e?.response?.status || e?.status;
@@ -526,11 +551,23 @@ export class RecommendationsService {
 
     await Promise.all(Array.from({ length: pool }, worker));
 
+    // Os assuntos dos outros livros dos autores que a pessoa lê mostram o gosto dela
+    // mesmo quando a estante não tem gênero preenchido.
+    const related = new Map<string, number>();
+    for (const { volumeInfo: v = {} } of map.values()) {
+      if (!matchedAuthor(topAuthors, v.authors)) continue;
+      for (const c of v.categories || []) if (isRealGenre(c)) related.set(c, (related.get(c) || 0) + 1);
+    }
+    features.relatedCategories = pickTop(related, 3);
+    pending = features.relatedCategories.map((c: string) => `subject:"${c}"`).filter((q: string) => !uniq.includes(q));
+    idx = 0;
+    if (!stop && pending.length) await Promise.all(Array.from({ length: pool }, worker));
+
     this.logger.log(
       `fetchCandidatesDeep done unique=${map.size} fail429=${fail429} otherFail=${otherFail} stopped=${stop}`,
     );
 
-    return [...map.values()];
+    return { candidates: [...map.values()], partial: stop };
   }
   // -------------------- Owned index --------------------
   private buildOwnedIndex(ownedBooks: OwnedBook[]) {
@@ -551,69 +588,67 @@ export class RecommendationsService {
 
     const scored: any[] = [];
 
-    const pass = (requireThumb: boolean) => {
-      for (const it of candidates || []) {
-        const v = it.volumeInfo || {};
+    for (const it of candidates || []) {
+      const v = it.volumeInfo || {};
 
-        if (!langMatches(v.language, lang)) continue;
+      if (!langMatches(v.language, lang)) continue;
 
-        const title = v.title || 'Título desconhecido';
-        const authors = v.authors || [];
-        const categories = v.categories || [];
-        const thumb = v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail || '';
+      const title = v.title || 'Título desconhecido';
+      const authors = v.authors || [];
+      const categories = v.categories || [];
+      const thumb = v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail || '';
 
-        if (requireThumb && !thumb) continue;
+      if (!thumb) continue;
 
-        const identifiers = v.industryIdentifiers || [];
-        const isbn = identifiers.find((x: any) => String(x.type || '').includes('ISBN'))?.identifier;
+      const identifiers = v.industryIdentifiers || [];
+      const isbn = identifiers.find((x: any) => String(x.type || '').includes('ISBN'))?.identifier;
 
-        if (isbn && ownedIsbn.has(norm(isbn))) continue;
-        if (ownedTitleAuthor.has(`${norm(title)}|${norm(safeFirst(authors) || '')}`)) continue;
+      if (isbn && ownedIsbn.has(norm(isbn))) continue;
+      if (ownedTitleAuthor.has(`${norm(title)}|${norm(safeFirst(authors) || '')}`)) continue;
 
-        let score = 0;
+      let score = 0;
 
-        for (const g of features.topGenres || []) {
-          const subs = subjectsForGenre(g).map(norm);
-          if (categories.some((c: string) => subs.some((s) => norm(c).includes(s)))) score += 0.25;
-        }
-
-        for (const c of features.topCategories || []) {
-          if (categories.some((x: string) => norm(x).includes(norm(c)))) score += 0.15;
-        }
-
-        for (const a of features.topAuthors || []) {
-          if (authors.some((x: string) => norm(x) === norm(a))) score += 0.6;
-        }
-
-        const avg = Number(v.averageRating || 0);
-        const cnt = Number(v.ratingsCount || 0);
-        score += Math.min(avg / 10, 0.4);
-        score += Math.min(Math.log10(cnt + 1) / 10, 0.25);
-
-        const reason = this.makeReason(features, authors, categories);
-        const price = extractPriceInfo(it, lang); // ✅
-
-        scored.push({
-          googleId: it.id,
-          title,
-          authors,
-          thumbnail: thumb ? toHttps(thumb) : '',
-          categories,
-          description: v.description,
-          publishedDate: v.publishedDate,
-          isbn,
-          reason,
-          price, // ✅
-          score: Number(score.toFixed(4)),
-        });
+      for (const g of features.topGenres || []) {
+        const subs = subjectsForGenre(g).map(norm);
+        if (categories.some((c: string) => subs.some((s) => norm(c).includes(s)))) score += 0.25;
       }
-    };
 
-    pass(true);
+      for (const c of features.topCategories || []) {
+        if (categories.some((x: string) => norm(x).includes(norm(c)))) score += 0.15;
+      }
 
-    const minDesired = clamp(Number(process.env.RECO_MIN_DESIRED || 25), 10, 80);
-    if (scored.length < minDesired) {
-      pass(false);
+      for (const c of features.relatedCategories || []) {
+        if (categories.some((x: string) => norm(x) === norm(c))) score += 0.2;
+      }
+
+      if (features.bySubject?.has(it.id)) score += 0.1;
+
+      if (matchedAuthor(features.topAuthors, authors)) score += 0.6;
+
+      // Nada em comum com o que a pessoa lê: não é indicação, é preenchimento.
+      if (score === 0) continue;
+
+      const avg = Number(v.averageRating || 0);
+      const cnt = Number(v.ratingsCount || 0);
+      score += Math.min(avg / 10, 0.4);
+      score += Math.min(Math.log10(cnt + 1) / 10, 0.25);
+
+      const reason = this.makeReason(features, authors, categories);
+      const price = extractPriceInfo(it, lang); // ✅
+
+      scored.push({
+        googleId: it.id,
+        title,
+        authors,
+        thumbnail: thumb ? toHttps(thumb) : '',
+        categories,
+        description: v.description,
+        publishedDate: v.publishedDate,
+        isbn,
+        reason,
+        price, // ✅
+        score: Number(score.toFixed(4)),
+      });
     }
 
     const byId = new Map<string, any>();
@@ -631,9 +666,15 @@ export class RecommendationsService {
 
     const used = new Map<string, number>();
     const final: any[] = [];
+    const editions = new Set<string>();
 
     for (const s of unique) {
       const a0 = norm(safeFirst(s.authors) || '');
+      // Outra edição do mesmo livro já entrou.
+      const edition = `${norm(s.title)}|${a0}`;
+      if (editions.has(edition)) continue;
+      editions.add(edition);
+
       const count = used.get(a0) || 0;
       if (a0 && count >= maxPerAuthor) continue;
 
@@ -654,9 +695,7 @@ export class RecommendationsService {
       return g ? `Bem avaliado em ${g}. Um bom começo para sua estante.` : 'Bem avaliado por leitores. Um bom começo para sua estante.';
     }
 
-    const aMatch = (features.topAuthors || []).find((a: string) =>
-      (authors || []).some((x) => norm(x) === norm(a)),
-    );
+    const aMatch = matchedAuthor(features.topAuthors, authors);
     if (aMatch) return `Você já lê ${aMatch}. Esse livro mantém o mesmo estilo/autoria.`;
 
     const gMatch = (features.topGenres || []).find((g: string) =>
