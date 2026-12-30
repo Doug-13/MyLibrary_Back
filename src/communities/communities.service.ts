@@ -694,7 +694,7 @@ export class CommunitiesService {
 
     return this.communityJoinRequestModel
       .find({
-        communityId,
+        communityId: new Types.ObjectId(communityId),
         status: JoinRequestStatus.PENDING,
       })
       .sort({ createdAt: -1 })
